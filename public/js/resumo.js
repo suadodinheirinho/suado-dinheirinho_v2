@@ -267,17 +267,38 @@ function secaoTopo(titulo, direita) {
     (direita ? '<span class="eyebrow">' + direita + '</span>' : '') + '</div>';
 }
 
-function heroHtml(saldo, receitas, despesas, p, banco) {
+function heroLinha(nome, valor, classe) {
+  return '<div class="hero__linha"><span>' + esc(nome) + '</span>' +
+    '<strong class="' + classe + '">' + brl(valor) + '</strong></div>';
+}
+
+function heroBloco(titulo, receitas, despesas, saldo) {
+  return `
+    <div class="hero__bloco">
+      <p class="hero__bloco-titulo">${esc(titulo)}</p>
+      ${heroLinha('Receitas', receitas, 'receita')}
+      ${heroLinha('Despesas', despesas, 'despesa')}
+      <div class="hero__linha hero__linha--total">
+        <span>Saldo</span>
+        <strong class="${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</strong>
+      </div>
+    </div>`;
+}
+
+function heroHtml(h, p, banco) {
   const rotulo = banco ? 'Saldo do período · ' + esc(banco) : 'Saldo do período';
+  const total = h.saldoRealizado + h.saldoPendente;
+
   return `
     <div class="hero">
       <p class="hero__rotulo">${rotulo}</p>
-      <p class="hero__valor${saldo < 0 ? ' negativo' : ''}">${brl(saldo)}</p>
+      <p class="hero__valor${total < 0 ? ' negativo' : ''}">${brl(total)}</p>
       <p class="hero__meta">${esc(p.sub)}</p>
-      <div class="hero__chips">
-        <div class="hero__chip"><span>Receitas</span><strong class="receita">${brl(receitas)}</strong></div>
-        <div class="hero__chip"><span>Despesas</span><strong class="despesa">${brl(despesas)}</strong></div>
+      <div class="hero__comparativo">
+        ${heroBloco('Realizado', h.receitasRealizadas, h.despesasRealizadas, h.saldoRealizado)}
+        ${heroBloco('Previsto', h.receitasPrevistas, h.despesasPrevistas, h.saldoPendente)}
       </div>
+      <p class="hero__nota">Previsto = lançamentos ainda não pagos.</p>
     </div>`;
 }
 
@@ -897,6 +918,13 @@ export async function renderizar() {
   const faturas = num(pegar(periodo, ['faturas', 'fatura', 'total_faturas', 'faturas_periodo'], 0));
   const lancamentos = pegar(periodo, ['lancamentos', 'quantidade', 'qtd', 'total_lancamentos', 'transacoes'], null);
 
+  const receitasRealizadas = num(pegar(periodo, ['receitas_realizadas', 'receita_realizada', 'receitas_pagas'], 0));
+  const receitasPrevistas = num(pegar(periodo, ['receitas_previstas', 'receita_prevista', 'receitas_pendentes'], 0));
+  const despesasRealizadas = num(pegar(periodo, ['despesas_realizadas', 'despesa_realizada', 'despesas_pagas'], 0));
+  const despesasPrevistas = num(pegar(periodo, ['despesas_previstas', 'despesa_prevista', 'despesas_pendentes'], 0));
+  const saldoRealizado = num(pegar(periodo, ['saldo_realizado'], receitasRealizadas - despesasRealizadas));
+  const saldoPendente = num(pegar(periodo, ['saldo_pendente'], receitasPrevistas - despesasPrevistas));
+
   const categorias = (cat.status === 'fulfilled' ? lista(cat.value, ['categorias', 'itens', 'dados', 'resumo']) : [])
     .map((c) => ({
       nome: String(pegar(c, ['categoria', 'nome', 'name', 'descricao', 'label'], 'Sem categoria')),
@@ -926,6 +954,8 @@ export async function renderizar() {
         saldoDia,
         acumulado: acumulado === null ? saldoDia : num(acumulado),
         quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0)),
+        previstoReceitas: num(pegar(d, ['previsto_receitas', 'receitas_previstas'], 0)),
+        previstoDespesas: num(pegar(d, ['previsto_despesas', 'despesas_previstas'], 0)),
         previstoSaldo: num(pegar(d, ['previsto_saldo', 'previsto'], 0)),
         quantidadePrevista: num(pegar(d, ['quantidade_prevista', 'previsto_quantidade'], 0))
       };
@@ -981,18 +1011,28 @@ export async function renderizar() {
 
   const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
 
-  let receitasHero = receitas;
-  let despesasHero = despesas;
-  let saldoHero = saldo;
+  const hero = {
+    receitasRealizadas,
+    receitasPrevistas,
+    despesasRealizadas,
+    despesasPrevistas,
+    saldoRealizado,
+    saldoPendente
+  };
 
   if (bancoSel && dia.status === 'fulfilled') {
-    receitasHero = diario.reduce((s, d) => s + d.receitas, 0);
-    despesasHero = diario.reduce((s, d) => s + d.despesas, 0);
-    saldoHero = receitasHero - despesasHero;
+    hero.receitasRealizadas = diario.reduce((s, d) => s + d.receitas, 0);
+    hero.despesasRealizadas = diario.reduce((s, d) => s + d.despesas, 0);
+    hero.receitasPrevistas = diario.reduce((s, d) => s + d.previstoReceitas, 0);
+    hero.despesasPrevistas = diario.reduce((s, d) => s + d.previstoDespesas, 0);
+    hero.saldoRealizado = hero.receitasRealizadas - hero.despesasRealizadas;
+    hero.saldoPendente = hero.receitasPrevistas - hero.despesasPrevistas;
   }
 
+  const despesasHero = hero.despesasRealizadas + hero.despesasPrevistas;
+
   const heroSlot = document.getElementById('hero-slot');
-  if (heroSlot) heroSlot.innerHTML = heroHtml(saldoHero, receitasHero, despesasHero, p, bancoSel ? bancoSel.nome : null);
+  if (heroSlot) heroSlot.innerHTML = heroHtml(hero, p, bancoSel ? bancoSel.nome : null);
 
   const calSlot = document.getElementById('calendario');
   if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario, bancoSel ? bancoSel.nome : null);

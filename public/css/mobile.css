@@ -95,3 +95,17 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .avatar{display:none}
   .pagina{padding:14px 12px 28px}
 }
+
+@media (max-width: 560px) {
+  .hero__comparativo {
+    grid-template-columns: 1fr;
+  }
+
+  .hero__linha {
+    font-size: 13px;
+  }
+
+  .hero__linha strong {
+    font-size: 13.5px;
+  }
+}
