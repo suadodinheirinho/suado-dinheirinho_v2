@@ -1,162 +1,146 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#08090a">
-  <title>Suado Dinheirinho — Entrar</title>
-  <link rel="stylesheet" href="css/estilo.css">
-  <link rel="stylesheet" href="css/app.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14284B">
+  <title>Suado Dinheirinho</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="./css/web.css">
+  <link rel="stylesheet" href="./css/mobile.css">
 </head>
-<body class="pagina-auth">
+<body>
 
-  <section class="auth-marca">
-    <div class="auth-marca-topo">
-      <span class="auth-logo">
-        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <rect x="1" y="1" width="30" height="30" rx="8" stroke="currentColor" stroke-width="1.6" opacity=".45"></rect>
-          <path d="M10 21V15M16 21V11M22 21V17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
+  <div id="tela-login" class="pagina-login hidden">
+    <div class="login">
+      <div class="login__marca">Suado <span>Dinheirinho</span></div>
+      <h1 class="login__titulo">Controle o que entra, o que sai e o que sobra.</h1>
+      <p class="login__sub">Entre com sua conta Google para acessar a casa financeira da sua família.</p>
+      <button id="btn-google" class="login__btn" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.6 30.2.5 24 .5 14.6.5 6.5 5.9 2.6 13.7l7.8 6.1C12.3 13.6 17.6 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-2.8-.4-4.1H24v8.4h12.5c-.3 2.1-1.6 5.2-4.6 7.3l7.6 5.9c4.5-4.2 6.6-10.3 6.6-17.5z"/>
+          <path fill="#FBBC05" d="M10.4 28.2c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.1 0 19.9 0 23.5s1 7.4 2.6 10.8l7.8-6.1z"/>
+          <path fill="#34A853" d="M24 47.5c6.2 0 11.4-2 15.2-5.5l-7.6-5.9c-2 1.4-4.7 2.4-7.6 2.4-6.4 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.5 42.1 14.6 47.5 24 47.5z"/>
         </svg>
-      </span>
-      <p class="marca">Suado <span>Dinheirinho</span></p>
+        Entrar com Google
+      </button>
+      <p id="login-erro" class="login__erro"></p>
+      <p class="login__rodape">Seus dados ficam vinculados à casa que você criou. Nada é compartilhado fora dela.</p>
     </div>
+  </div>
 
-    <h1 class="auth-chamada">Controle financeiro compartilhado da sua casa.</h1>
+  <div id="app-shell" class="hidden">
 
-    <ul class="auth-lista">
-      <li>
-        <strong>Uma casa, várias pessoas</strong>
-        <span>Cada responsável acompanha a parte que lhe compete.</span>
-      </li>
-      <li>
-        <strong>Cartões e faturas</strong>
-        <span>Vencimentos, pagamentos e limites no mesmo lugar.</span>
-      </li>
-      <li>
-        <strong>Períodos flexíveis</strong>
-        <span>Dia, semana, mês, ano ou intervalo livre.</span>
-      </li>
-    </ul>
-
-    <p class="auth-rodape">Suado Dinheirinho &copy; <span id="ano"></span></p>
-  </section>
-
-  <section class="auth-painel">
-    <div class="auth-caixa">
-
-      <div class="auth-abas" id="abas" role="tablist" aria-label="Entrar ou criar conta">
-        <button type="button" class="auth-aba" id="aba-entrar" role="tab" aria-selected="true">Entrar</button>
-        <button type="button" class="auth-aba" id="aba-criar" role="tab" aria-selected="false">Criar conta</button>
-      </div>
-
-      <form class="auth-form" id="form-entrar" novalidate>
-        <h2 class="auth-titulo">Acessar sua casa</h2>
-
-        <div class="campo">
-          <label for="login-email">E-mail</label>
-          <input type="email" id="login-email" inputmode="email" autocomplete="email" placeholder="voce@email.com">
-        </div>
-
-        <div class="campo">
-          <label for="login-senha">Senha</label>
-          <span class="auth-senha">
-            <input type="password" id="login-senha" autocomplete="current-password" placeholder="••••••••">
-            <button type="button" class="auth-olho" data-olho="login-senha" aria-label="Mostrar senha">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"></path>
-                <circle cx="12" cy="12" r="2.6"></circle>
-              </svg>
-            </button>
-          </span>
-        </div>
-
-        <p class="erro-linha" id="erro-entrar"></p>
-
-        <button type="submit" class="btn btn--branco auth-largo">Entrar</button>
-      </form>
-
-      <form class="auth-form" id="form-criar" hidden novalidate>
-        <h2 class="auth-titulo">Criar sua conta</h2>
-
-        <div class="campo">
-          <label for="criar-nome">Seu nome</label>
-          <input type="text" id="criar-nome" autocomplete="name" placeholder="Como quer ser chamado">
-        </div>
-
-        <div class="campo">
-          <label for="criar-email">E-mail</label>
-          <input type="email" id="criar-email" inputmode="email" autocomplete="email" placeholder="voce@email.com">
-        </div>
-
-        <div class="campo">
-          <label for="criar-senha">Senha</label>
-          <span class="auth-senha">
-            <input type="password" id="criar-senha" autocomplete="new-password" placeholder="Mínimo de 8 caracteres">
-            <button type="button" class="auth-olho" data-olho="criar-senha" aria-label="Mostrar senha">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"></path>
-                <circle cx="12" cy="12" r="2.6"></circle>
-              </svg>
-            </button>
-          </span>
-        </div>
-
-        <div class="campo">
-          <label for="criar-senha2">Repita a senha</label>
-          <span class="auth-senha">
-            <input type="password" id="criar-senha2" autocomplete="new-password" placeholder="••••••••">
-            <button type="button" class="auth-olho" data-olho="criar-senha2" aria-label="Mostrar senha">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"></path>
-                <circle cx="12" cy="12" r="2.6"></circle>
-              </svg>
-            </button>
-          </span>
-        </div>
-
-        <p class="erro-linha" id="erro-criar"></p>
-
-        <button type="submit" class="btn btn--branco auth-largo">Criar conta</button>
-      </form>
-
-      <div id="bloco-google">
-        <p class="auth-separador">ou</p>
-        <button type="button" class="auth-google" id="btn-google">
-          <svg viewBox="0 0 48 48" aria-hidden="true">
-            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
-            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
-            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
-            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+    <header class="topo">
+      <div class="topo__interno">
+        <button id="btn-menu" class="btn-icone topo__menu" type="button"
+                aria-label="Abrir menu" aria-expanded="false" aria-controls="drawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
           </svg>
-          Continuar com Google
         </button>
+
+        <a class="marca" href="#dashboard">Suado <span>Dinheirinho</span></a>
+
+        <button class="casa" id="btn-casa" type="button" title="Editar nome da casa">
+          <span class="casa__rotulo">Casa</span>
+          <span class="casa__nome" id="casa-nome">—</span>
+          <svg class="casa__lapis" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20h4l10-10-4-4L4 16v4z"/>
+          </svg>
+        </button>
+
+        <div class="topo__acoes">
+          <button class="notif" id="btn-notif" type="button" aria-label="Notificações">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 8a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/>
+              <path d="M10.5 20a2 2 0 0 0 3 0"/>
+            </svg>
+            <span class="notif__ponto" aria-hidden="true"></span>
+          </button>
+
+          <span class="avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="8.5" r="3.5"/>
+              <path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>
+            </svg>
+          </span>
+
+          <span id="user-nome" class="sr-only"></span>
+
+          <button id="btn-sair" class="btn-sair" type="button">Sair</button>
+        </div>
       </div>
 
-      <form class="auth-form" id="form-codigo" hidden novalidate>
-        <h2 class="auth-titulo">Confirme seu e-mail</h2>
-        <p class="auth-texto">
-          Enviamos um código de 6 dígitos para
-          <strong id="codigo-email"></strong>.
-        </p>
+      <nav class="nav-pc" aria-label="Navegação principal">
+        <a href="#dashboard" data-rota="dashboard">Resumo</a>
+        <a href="#faturas" data-rota="faturas">Cartões</a>
+        <a href="#transacoes" data-rota="transacoes">Transações</a>
+        <a href="#contas" data-rota="contas">Contas</a>
+        <a href="#orcamentos" data-rota="orcamentos">Orçamentos</a>
+      </nav>
+    </header>
 
-        <div class="campo auth-codigo">
-          <label for="codigo">Código</label>
-          <input type="text" id="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
-        </div>
-
-        <p class="erro-linha" id="erro-codigo"></p>
-
-        <button type="submit" class="btn btn--branco auth-largo">Confirmar código</button>
-
-        <div class="auth-linha-aux">
-          <button type="button" class="auth-link" id="btn-voltar">Voltar</button>
-          <button type="button" class="auth-link" id="btn-reenviar">Reenviar código</button>
-        </div>
-      </form>
-
+    <div id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="drawer__painel">
+        <p class="drawer__titulo">Menu</p>
+        <a href="#dashboard" data-rota="dashboard">Resumo</a>
+        <a href="#faturas" data-rota="faturas">Cartões</a>
+        <a href="#transacoes" data-rota="transacoes">Transações</a>
+        <a href="#contas" data-rota="contas">Contas</a>
+        <a href="#orcamentos" data-rota="orcamentos">Orçamentos</a>
+      </div>
     </div>
-  </section>
 
-  <script type="module" src="js/auth.js"></script>
+    <main id="view"></main>
+
+    <nav class="nav-mobile" aria-label="Navegação">
+      <a href="#dashboard" data-rota="dashboard">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9zM14 20h6v-9h-6v9zM4 20h6v-4H4v4zM14 8h6V4h-6v4z"/></svg>
+        <span>Resumo</span>
+      </a>
+      <a href="#faturas" data-rota="faturas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg>
+        <span>Cartões</span>
+      </a>
+      <a href="#transacoes" data-rota="transacoes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>
+        <span>Transações</span>
+      </a>
+      <a href="#contas" data-rota="contas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-6 9 6"/><path d="M5 10v9h14v-9"/></svg>
+        <span>Contas</span>
+      </a>
+      <a href="#orcamentos" data-rota="orcamentos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>
+        <span>Orçam.</span>
+      </a>
+    </nav>
+  </div>
+
+  <script type="module">
+    import { sessaoAtual, perfilAtual, entrarComGoogle, sair, exigirLogin } from './js/auth.js';
+    import { capturarSessaoDaURL } from './js/supabase.js';
+
+    let sessao = await sessaoAtual();
+    if (!sessao) {
+    try {
+        sessao = await capturarSessaoDaURL();
+    } catch (e) {
+        document.getElementById('login-erro').textContent = e.message;
+    }
+    }
+
+    if (exigirLogin(sessao)) {
+    try {
+        const perfil = await perfilAtual();
+        document.getElementById('user-nome').textContent = perfil?.nome ?? '';
+    } catch (e) { console.warn(e); }
+    await renderizar();
+    }
+  </script>
 </body>
 </html>

@@ -1,0 +1,72 @@
+/* ====
+   mobile.css — Suado Dinheirinho v2
+   Overrides mobile. Carregar DEPOIS de web.css.
+   ==== */
+
+@media (max-width:900px){
+  /* Navegação: barra inferior no lugar da faixa desktop */
+  .nav-pc{display:none}
+  .nav-mobile{display:grid;grid-template-columns:repeat(5,1fr)}
+  .topo__menu{display:inline-flex}
+  .drawer:not(.hidden){display:block}
+
+  body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(70px + env(safe-area-inset-bottom))}
+
+  .topo__interno{gap:8px}
+  .marca{font-size:10px;letter-spacing:.14em}
+  .casa{max-width:150px;padding:4px 8px}
+  .casa__rotulo{display:none}
+  .casa__nome{font-size:10.5px}
+  .topo__acoes{gap:6px}
+  .notif{width:32px;height:32px}
+  .avatar{width:30px;height:30px}
+  .btn-sair{padding:6px 10px;font-size:8px}
+}
+
+@media (max-width:640px){
+  .pagina{padding:16px var(--goteira) 32px}
+  .titulo{letter-spacing:-.035em}
+  .sub{font-size:13.5px}
+
+  .trilho button{font-size:9px;letter-spacing:.05em;padding:10px 2px}
+  .navegador__rotulo{font-size:14px}
+  .navegador__seta{flex:0 0 36px;width:36px;height:36px}
+
+  .resumo-painel{grid-template-columns:repeat(2,1fr);gap:8px}
+  .resumo-painel > div{padding:12px 13px}
+  .resumo-painel .valor{font-size:18px}
+
+  .secao-topo{margin:22px 0 10px}
+  .bloco{padding:14px;border-radius:var(--raio)}
+
+  .btn{padding:10px 14px;font-size:9px}
+  .btn--bloco{width:100%}
+  .btn-icone{width:32px;height:32px}
+
+  .tabela-wrap table{font-size:12px}
+  .tabela-wrap td{padding:12px 0}
+  .celula-titulo{font-size:12px}
+  .celula-meta{font-size:10px}
+
+  .login__titulo{letter-spacing:-.035em}
+  .login__sub{font-size:13.5px}
+  .login__btn{padding:13px 16px;font-size:13.5px}
+}
+
+@media (max-width:420px){
+  .marca span{display:none}
+  .casa{max-width:118px}
+  .casa__lapis{display:none}
+  .resumo-painel{grid-template-columns:1fr}
+  .trilho button{font-size:8px;letter-spacing:.02em}
+  .navegador__rotulo{font-size:13px}
+  .nav-mobile a{font-size:7px}
+  .nav-mobile a svg{width:17px;height:17px}
+}
+
+@media (max-width:360px){
+  .topo__interno{padding:8px 12px}
+  .avatar{display:none}
+  .pagina{padding:14px 12px 28px}
+}
