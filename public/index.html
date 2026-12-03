@@ -148,10 +148,12 @@
       (async function () {
         var auth;
         var supa;
+        var resumo;
 
         try {
           auth = await import('./js/auth.js');
           supa = await import('./js/supabase.js');
+          resumo = await import('./js/resumo.js');
         } catch (e) {
           mostrarLogin('Falha ao carregar os módulos: ' + (e && e.message ? e.message : e));
           console.error(e);
@@ -251,14 +253,10 @@
 
           await carregarCasa();
 
-          if (typeof window.renderizar === 'function') {
-            try {
-              await window.renderizar();
-            } catch (e) {
-              console.error(e);
-            }
-          } else {
-            console.warn('renderizar() não encontrado: main.js não está carregado.');
+          try {
+            await resumo.renderizar();
+          } catch (e) {
+            console.error(e);
           }
         } catch (e) {
           mostrarLogin('Falha ao iniciar: ' + e.message);

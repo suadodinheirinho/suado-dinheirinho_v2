@@ -40,6 +40,14 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .login__titulo{letter-spacing:-.035em}
   .login__sub{font-size:13.5px}
   .login__btn{padding:13px 16px;font-size:13.5px}
+  .hero{padding:16px;border-radius:var(--raio)}
+  .hero__valor{font-size:30px}
+  .hero__chips{gap:6px;margin-top:12px}
+  .hero__chip{padding:9px 10px}
+  .hero__chip strong{font-size:14px}
+  .cat__nome{font-size:12.5px}
+  .tendencia{gap:5px}
+  .tendencia__barras{height:76px}
 }
 @media (max-width:420px){
   .marca span{display:none}
@@ -50,6 +58,7 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .navegador__rotulo{font-size:13px}
   .nav-mobile a{font-size:7px}
   .nav-mobile a svg{width:17px;height:17px}
+  .tendencia__mes{font-size:7px}
 }
 @media (max-width:360px){
   .topo__interno{padding:8px 12px}
