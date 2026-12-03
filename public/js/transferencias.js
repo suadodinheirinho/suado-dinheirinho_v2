@@ -402,7 +402,6 @@ function responsavelCelula(t) {
 
   return '<div class="conta-linha">' +
     avataresPessoaHtml(listaPessoas) +
-    '<span class="conta-nome">' + esc(rotulo) + '</span>' +
     '</div>';
 }
 
