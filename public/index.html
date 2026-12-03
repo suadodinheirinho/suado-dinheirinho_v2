@@ -36,13 +36,6 @@
 
     <header class="topo">
       <div class="topo__interno">
-        <button id="btn-menu" class="btn-icone topo__menu" type="button"
-                aria-label="Abrir menu" aria-expanded="false" aria-controls="drawer">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7h16M4 12h16M4 17h16"/>
-          </svg>
-        </button>
-
         <a class="marca" href="#dashboard">Suado <span>Dinheirinho</span></a>
 
         <button class="casa" id="btn-casa" type="button" title="Editar nome da casa">
@@ -83,17 +76,6 @@
         <a href="#orcamentos" data-rota="orcamentos">Orçamentos</a>
       </nav>
     </header>
-
-    <div id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-label="Menu">
-      <div class="drawer__painel">
-        <p class="drawer__titulo">Menu</p>
-        <a href="#dashboard" data-rota="dashboard">Resumo</a>
-        <a href="#faturas" data-rota="faturas">Cartões</a>
-        <a href="#transacoes" data-rota="transacoes">Transações</a>
-        <a href="#contas" data-rota="contas">Contas</a>
-        <a href="#orcamentos" data-rota="orcamentos">Orçamentos</a>
-      </div>
-    </div>
 
     <main id="view"></main>
 
@@ -201,29 +183,6 @@
           } catch (e) {
             toast('Não foi possível sair: ' + e.message);
           }
-        });
-
-        /* ---- Drawer ---- */
-        var drawer = document.getElementById('drawer');
-        var btnMenu = document.getElementById('btn-menu');
-
-        function fecharDrawer() {
-          drawer.classList.add('hidden');
-          btnMenu.setAttribute('aria-expanded', 'false');
-        }
-
-        btnMenu.addEventListener('click', function () {
-          var aberto = !drawer.classList.contains('hidden');
-          drawer.classList.toggle('hidden', aberto);
-          btnMenu.setAttribute('aria-expanded', String(!aberto));
-        });
-
-        drawer.addEventListener('click', function (ev) {
-          if (ev.target === drawer) fecharDrawer();
-        });
-
-        drawer.querySelectorAll('a[data-rota]').forEach(function (a) {
-          a.addEventListener('click', fecharDrawer);
         });
 
         /* ---- Notificações ---- */
