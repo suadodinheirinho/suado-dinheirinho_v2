@@ -295,30 +295,21 @@ function secaoTopo(titulo, direita) {
     (direita ? '<span class="eyebrow">' + direita + '</span>' : '') + '</div>';
 }
 
-/* ==== card de saldo ==== */
-
-// Linha de entrada/saída dentro de um bloco do card.
-function heroLinha(rotulo, valor, classe, seta) {
-  return `
-    <div class="hero__linha">
-      <span class="hero__seta hero__seta--${seta}" aria-hidden="true">${seta === 'up' ? '↑' : '↓'}</span>
-      <span class="hero__linha-rotulo">${esc(rotulo)}</span>
-      <strong class="${classe}">${brl(valor)}</strong>
-    </div>`;
+function heroLinha(nome, valor, classe) {
+  return '<div class="hero__linha"><span>' + esc(nome) + '</span>' +
+    '<strong class="' + classe + '">' + brl(valor) + '</strong></div>';
 }
 
-// Bloco com o saldo líquido no topo e as duas linhas abaixo.
-function heroBloco(titulo, icone, receitas, despesas, saldo) {
+function heroBloco(titulo, receitas, despesas, saldo) {
   return `
     <div class="hero__bloco">
-      <div class="hero__bloco-topo">
-        <span class="hero__bloco-titulo">
-          <span class="hero__bloco-icone" aria-hidden="true">${icone}</span>${esc(titulo)}
-        </span>
-        <strong class="hero__bloco-saldo ${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</strong>
+      <p class="hero__bloco-titulo">${esc(titulo)}</p>
+      ${heroLinha('Receitas', receitas, 'receita')}
+      ${heroLinha('Despesas', despesas, 'despesa')}
+      <div class="hero__linha hero__linha--total">
+        <span>Saldo</span>
+        <strong class="${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</strong>
       </div>
-      ${heroLinha('Receitas', receitas, 'receita', 'up')}
-      ${heroLinha('Despesas', despesas, 'despesa', 'down')}
     </div>`;
 }
 
@@ -332,8 +323,8 @@ function heroHtml(h, p, banco) {
       <p class="hero__valor${total < 0 ? ' negativo' : ''}">${brl(total)}</p>
       <p class="hero__meta">${esc(p.sub)}</p>
       <div class="hero__comparativo">
-        ${heroBloco('Previsto', '⏳', h.receitasPrevistas, h.despesasPrevistas, h.saldoPendente)}
-        ${heroBloco('Realizado', '✅', h.receitasRealizadas, h.despesasRealizadas, h.saldoRealizado)}
+        ${heroBloco('Realizado', h.receitasRealizadas, h.despesasRealizadas, h.saldoRealizado)}
+        ${heroBloco('Previsto', h.receitasPrevistas, h.despesasPrevistas, h.saldoPendente)}
       </div>
       <p class="hero__nota">Previsto = lançamentos ainda não pagos.</p>
     </div>`;
