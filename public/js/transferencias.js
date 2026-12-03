@@ -2,6 +2,7 @@
 // Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
 // Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
 // A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
+// Paginação fixa de 10 registros por página.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -49,6 +50,15 @@ function iniciaisDe(nome) {
   return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
+function normalizarNome(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function ehRpcAusente(msg) {
   const s = String(msg || '').toLowerCase();
   return s.indexOf('could not find the function') >= 0 ||
@@ -83,6 +93,8 @@ function dataLonga(chave) {
 
 /* ==== estado ==== */
 
+const POR_PAGINA = 10;
+
 const estado = {
   ctx: null,
   itens: [],
@@ -94,7 +106,9 @@ const estado = {
   responsavel: '',
   banco: '',
   ordem: 'data-desc',
-  limite: 200,
+  pagina: 1,
+  porPagina: POR_PAGINA,
+  limite: 500,
   carregando: false,
   erro: null,
   erroCodigo: null,
@@ -167,7 +181,7 @@ function pessoaDe(bruto) {
   ], '') || '');
   const valor = num(pegar(bruto, ['valor_responsavel', 'valor', 'valor_divisao', 'parte', 'share'], 0));
 
-  return { id, nome, avatar, valor };
+  return { id, nome, avatar, valor, eu: false };
 }
 
 function responsaveisLado(t) {
@@ -288,10 +302,40 @@ function aplicarDivisoes(itens, dado) {
   });
 }
 
+// Marca qual linha do rateio é o usuário logado.
+function marcarEu(itens, eu) {
+  if (!eu) return;
+
+  const meuId = String(eu.id || '');
+  const meuEmail = String(eu.email || '').toLowerCase();
+  const meuNome = normalizarNome(eu.nome);
+  const primeiro = meuNome.split(' ')[0] || '';
+
+  itens.forEach((t) => {
+    let achou = false;
+
+    t.responsaveis.forEach((r) => {
+      const id = String(r.id || '');
+      const nome = normalizarNome(r.nome);
+
+      if (id && meuId && id === meuId) { r.eu = true; achou = true; return; }
+      if (id && meuEmail && id.toLowerCase() === meuEmail) { r.eu = true; achou = true; return; }
+      if (nome && meuNome && nome === meuNome) { r.eu = true; achou = true; }
+    });
+
+    if (achou || !primeiro) return;
+
+    const candidatos = t.responsaveis.filter((r) =>
+      normalizarNome(r.nome).split(' ')[0] === primeiro);
+
+    if (candidatos.length === 1) candidatos[0].eu = true;
+  });
+}
+
 function resolverResponsaveis(itens, mapa, eu) {
   itens.forEach((t) => {
     if (!t.responsaveis.length) {
-      t.responsaveis.push({ id: '', nome: '', avatar: '', valor: 0 });
+      t.responsaveis.push({ id: '', nome: '', avatar: '', valor: 0, eu: false });
     }
 
     t.responsaveis.forEach((r) => {
@@ -322,6 +366,8 @@ function resolverResponsaveis(itens, mapa, eu) {
 
     t.responsavel = t.responsaveis[0];
   });
+
+  marcarEu(itens, eu);
 }
 
 /* ==== status ==== */
@@ -432,11 +478,34 @@ function categoriaCelula(t) {
     '<span class="celula-meta">' + esc(sub || rotuloTipo(t.tipo)) + '</span>';
 }
 
+// Valor da minha linha do rateio, quando existe.
+function minhaParte(t) {
+  if (!t.responsaveis || t.responsaveis.length < 2) return null;
+  const eu = t.responsaveis.find((r) => r.eu && r.valor > 0);
+  return eu ? eu.valor : null;
+}
+
 function valorCelula(t) {
   const v = Math.abs(t.valor);
-  if (t.tipo === 'receita') return '<span class="lanc-valor lanc-valor--pos">+ ' + brl(v) + '</span>';
-  if (t.tipo === 'transferencia') return '<span class="lanc-valor lanc-valor--neutro">' + brl(v) + '</span>';
-  return '<span class="lanc-valor lanc-valor--neg">- ' + brl(v) + '</span>';
+  const classe = t.tipo === 'receita'
+    ? 'lanc-valor--pos'
+    : t.tipo === 'transferencia'
+      ? 'lanc-valor--neutro'
+      : 'lanc-valor--neg';
+  const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
+
+  const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
+
+  const parte = minhaParte(t);
+  if (parte !== null) {
+    return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>';
+  }
+
+  if (t.responsaveis.length > 1) {
+    return principal + '<span class="lanc-parte">' + t.responsaveis.length + ' responsáveis</span>';
+  }
+
+  return principal;
 }
 
 function linhaHtml(t) {
@@ -542,6 +611,11 @@ export function definirBancoFiltro(id) {
   if (sel) sel.value = estado.banco;
 }
 
+function aplicar() {
+  estado.pagina = 1;
+  pintarTabela();
+}
+
 export function ligarFiltrosLancamentos(container, opcoes) {
   if (!container || container.dataset.ligado === '1') return;
   container.dataset.ligado = '1';
@@ -552,30 +626,30 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo || !alvo.matches('[data-lanc-busca]')) return;
     estado.busca = alvo.value;
-    pintarTabela();
+    aplicar();
   });
 
   container.addEventListener('change', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
 
     if (alvo.matches('[data-lanc-categoria]')) {
       estado.categoria = alvo.value;
       estado.subcategoria = '';
-      pintarTabela();
+      aplicar();
       return;
     }
 
-    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; aplicar(); return; }
 
     if (alvo.matches('[data-lanc-banco]')) {
       estado.banco = alvo.value;
-      pintarTabela();
+      aplicar();
       if (aoBanco) aoBanco(alvo.value || null);
     }
   });
@@ -603,7 +677,7 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     const banco = container.querySelector('[data-lanc-banco]');
     if (banco) banco.value = '';
 
-    pintarTabela();
+    aplicar();
     if (aoBanco) aoBanco(null);
   });
 }
@@ -768,6 +842,43 @@ function atualizarContagem(itens) {
   }
 }
 
+function paginacaoHtml(atual, total) {
+  if (total <= 1) return '';
+
+  const janela = 5;
+  let ini = Math.max(1, atual - 2);
+  let fim = Math.min(total, ini + janela - 1);
+  ini = Math.max(1, fim - janela + 1);
+
+  const botoes = [];
+
+  botoes.push('<button class="pag__seta" type="button" data-pag="prev" aria-label="Página anterior"' +
+    (atual <= 1 ? ' disabled' : '') + '>' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>');
+
+  if (ini > 1) {
+    botoes.push('<button class="pag__num" type="button" data-pag="1">1</button>');
+    if (ini > 2) botoes.push('<span class="pag__reticencias" aria-hidden="true">…</span>');
+  }
+
+  for (let i = ini; i <= fim; i += 1) {
+    const ativo = i === atual;
+    botoes.push('<button class="pag__num' + (ativo ? ' pag__num--ativo' : '') +
+      '" type="button" data-pag="' + i + '"' + (ativo ? ' aria-current="page"' : '') + '>' + i + '</button>');
+  }
+
+  if (fim < total) {
+    if (fim < total - 1) botoes.push('<span class="pag__reticencias" aria-hidden="true">…</span>');
+    botoes.push('<button class="pag__num" type="button" data-pag="' + total + '">' + total + '</button>');
+  }
+
+  botoes.push('<button class="pag__seta" type="button" data-pag="next" aria-label="Próxima página"' +
+    (atual >= total ? ' disabled' : '') + '>' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>');
+
+  return '<div class="pag" role="group" aria-label="Paginação">' + botoes.join('') + '</div>';
+}
+
 function pintarTabela() {
   const corpo = document.getElementById('lanc-corpo');
   const rodape = document.getElementById('lanc-rodape');
@@ -818,7 +929,14 @@ function pintarTabela() {
     return;
   }
 
-  corpo.innerHTML = itens.map(linhaHtml).join('');
+  const totalPaginas = Math.max(1, Math.ceil(itens.length / estado.porPagina));
+  if (estado.pagina > totalPaginas) estado.pagina = totalPaginas;
+  if (estado.pagina < 1) estado.pagina = 1;
+
+  const inicio = (estado.pagina - 1) * estado.porPagina;
+  const pagina = itens.slice(inicio, inicio + estado.porPagina);
+
+  corpo.innerHTML = pagina.map(linhaHtml).join('');
 
   const saldo = itens.reduce((s, t) => {
     if (t.tipo === 'receita') return s + t.valor;
@@ -826,12 +944,15 @@ function pintarTabela() {
     return s - t.valor;
   }, 0);
 
-  const podeMais = estado.itens.length >= estado.limite;
+  const de = inicio + 1;
+  const ate = Math.min(inicio + estado.porPagina, itens.length);
 
   rodape.innerHTML = `
-    <span class="lanc-rodape__meta">${itens.length} de ${estado.itens.length} lançamentos</span>
-    <span class="lanc-rodape__saldo ${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</span>
-    ${podeMais ? '<button class="btn-mini" type="button" data-lanc-mais>Carregar mais</button>' : ''}`;
+    <span class="lanc-rodape__meta">${de}–${ate} de ${itens.length} lançamentos</span>
+    <div class="lanc-rodape__dir">
+      <span class="lanc-rodape__saldo ${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</span>
+      ${paginacaoHtml(estado.pagina, totalPaginas)}
+    </div>`;
 }
 
 /* ==== detalhe ==== */
@@ -844,6 +965,7 @@ function responsaveisDetalheHtml(t) {
     <div class="conta-linha resp-linha">
       ${avatarPessoaHtml(r)}
       <span class="conta-nome">${esc(r.nome || (r.id ? '#' + r.id : '—'))}</span>
+      ${r.eu ? '<span class="resp-linha__eu">você</span>' : ''}
       ${r.valor ? '<span class="resp-linha__valor">' + brl(r.valor) + '</span>' : ''}
     </div>`).join('');
 
@@ -1003,10 +1125,31 @@ function ligarTabela(slot) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.closest('[data-lanc-mais]')) {
+    const pag = alvo.closest('[data-pag]');
+    if (pag) {
       ev.preventDefault();
-      estado.limite += 200;
-      renderTransferencias(estado.ctx);
+      if (pag.disabled) return;
+
+      const alvoPag = pag.dataset.pag;
+      const itens = filtrar();
+      const totalPaginas = Math.max(1, Math.ceil(itens.length / estado.porPagina));
+
+      let destino = estado.pagina;
+      if (alvoPag === 'prev') destino = estado.pagina - 1;
+      else if (alvoPag === 'next') destino = estado.pagina + 1;
+      else destino = Number(alvoPag);
+
+      if (!Number.isFinite(destino)) return;
+      destino = Math.max(1, Math.min(totalPaginas, destino));
+      if (destino === estado.pagina) return;
+
+      estado.pagina = destino;
+      pintarTabela();
+
+      const bloco = document.querySelector('.lanc-bloco');
+      if (bloco && typeof bloco.scrollIntoView === 'function') {
+        bloco.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
       return;
     }
 
@@ -1031,6 +1174,7 @@ export async function renderTransferencias(ctx) {
 
   estado.ctx = ctx;
   estado.banco = ctx && ctx.bancoId ? String(ctx.bancoId) : '';
+  estado.pagina = 1;
   estado.carregando = true;
   estado.erro = null;
   estado.erroCodigo = null;
