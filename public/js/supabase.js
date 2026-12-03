@@ -6,10 +6,18 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: true,
+    // A troca do "code" é feita apenas em capturarSessaoDaURL().
+    // Com detectSessionInUrl ligado, o supabase-js consome o mesmo
+    // code_verifier em paralelo e a troca manual falha.
+    detectSessionInUrl: false,
     flowType: 'pkce'
   }
 });
+
+/** Raiz do diretório onde o app está publicado, com a origem atual. */
+export function origemBase() {
+  return new URL('./', window.location.href).href;
+}
 
 function limparURL() {
   try {
@@ -23,9 +31,8 @@ function limparURL() {
 }
 
 /**
- * Fecha o retorno do OAuth. Com detectSessionInUrl + pkce o supabase-js
- * já troca o "code" sozinho ao criar o client, então primeiro esperamos
- * a sessão aparecer e só tentamos a troca manual se ela não vier.
+ * Único ponto que troca o "code" do OAuth pela sessão.
+ * Sem code na URL, apenas devolve a sessão já persistida.
  */
 export async function capturarSessaoDaURL() {
   const url = new URL(window.location.href);
@@ -38,23 +45,21 @@ export async function capturarSessaoDaURL() {
 
   const code = url.searchParams.get('code');
 
-  if (code) {
-    for (let i = 0; i < 12; i += 1) {
-      const { data } = await sb.auth.getSession();
-      if (data.session) {
-        limparURL();
-        return data.session;
-      }
-      await new Promise((r) => setTimeout(r, 150));
-    }
-
-    const { data, error } = await sb.auth.exchangeCodeForSession(code);
-    limparURL();
-    if (error && !/already/i.test(error.message)) throw new Error(error.message);
-    return data?.session ?? null;
+  if (!code) {
+    const { data, error } = await sb.auth.getSession();
+    if (error) throw new Error(error.message);
+    return data.session ?? null;
   }
 
-  const { data, error } = await sb.auth.getSession();
-  if (error) throw new Error(error.message);
-  return data.session ?? null;
+  const { data, error } = await sb.auth.exchangeCodeForSession(code);
+  limparURL();
+
+  if (error) {
+    if (/code verifier/i.test(error.message)) {
+      throw new Error('A sessão de login expirou antes de ser concluída. Clique em Entrar com Google novamente, sem trocar de aba nem de endereço.');
+    }
+    throw new Error(error.message);
+  }
+
+  return data?.session ?? null;
 }

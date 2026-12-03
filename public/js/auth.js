@@ -1,7 +1,7 @@
 // public/js/auth.js
 // Módulo de autenticação. Sem efeito colateral no import:
 // nenhuma consulta ao DOM aqui, apenas funções exportadas.
-import { sb } from './supabase.js';
+import { sb, origemBase } from './supabase.js';
 
 /* ---------------- utilidades ---------------- */
 
@@ -57,7 +57,8 @@ export async function perfilAtual() {
 /* ---------------- Google ---------------- */
 
 export async function entrarComGoogle(destino) {
-  const redirectTo = destino || (window.location.origin + '/index.html');
+  // Sempre a origem atual: localhost em desenvolvimento, domínio do Vercel em produção.
+  const redirectTo = destino || origemBase();
 
   const { error } = await sb.auth.signInWithOAuth({
     provider: 'google',

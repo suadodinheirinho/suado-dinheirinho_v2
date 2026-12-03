@@ -147,7 +147,7 @@
       function mostrarLogin(mensagem) {
         shell.classList.add('hidden');
         telaLogin.classList.remove('hidden');
-        if (mensagem) erro.textContent = mensagem;
+        erro.textContent = mensagem || '';
       }
 
       function mostrarApp() {
@@ -268,18 +268,16 @@
 
         /* ---- Boot ---- */
         try {
-          var sessao = await auth.sessaoAtual();
+          var sessao = null;
 
-          if (!sessao) {
-            try {
-              sessao = await supa.capturarSessaoDaURL();
-            } catch (e) {
-              erro.textContent = e.message;
-            }
+          try {
+            sessao = await supa.capturarSessaoDaURL();
+          } catch (e) {
+            erro.textContent = e.message;
           }
 
           if (!auth.exigirLogin(sessao)) {
-            mostrarLogin();
+            mostrarLogin(erro.textContent);
             return;
           }
 
