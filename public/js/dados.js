@@ -145,10 +145,11 @@ export async function divisoesListar(ids) {
   return null;
 }
 
-// Tenta as RPCs de membros/usuários da casa. Se nenhuma existir, devolve null
-// e o frontend cai no usuário da sessão.
+// Pessoas da casa: nome + avatar. web_pessoas_listar descobre sozinha a
+// tabela de usuários e devolve [{ id, nome, avatar }].
 export async function pessoasListar() {
   const tentativas = [
+    ['web_pessoas_listar', {}],
     ['app_membros_listar', {}],
     ['web_membros_listar', {}],
     ['app_usuarios_listar', {}],
