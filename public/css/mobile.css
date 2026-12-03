@@ -56,6 +56,9 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .cal__vazio,.cal__dia{min-height:34px}
   .cal__num{font-size:10px}
   .cal__saldo{font-size:7.5px}
+  .cal-resumo strong{font-size:12px}
+  .cal-topo{flex-wrap:wrap;gap:4px}
+  .cal-topo__meta{text-align:left}
 }
 @media (max-width:420px){
   .marca span{display:none}

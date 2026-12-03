@@ -393,6 +393,8 @@ button,a,select,summary{touch-action:manipulation}
 .campo__dica{margin-top:6px;font-size:11px;line-height:1.5;color:var(--texto-4)}
 .livre{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .livre .campo + .campo{margin-top:0}
+.campo--inline .campo__rotulo{margin-bottom:4px}
+.campo--inline select{padding:9px 34px 9px 12px;font-size:13px}
 /* ====
 14. Segmentado
 ==== */
@@ -608,9 +610,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 }
 .filtros .trilho{margin-top:0}
 .filtros .navegador{margin-top:10px}
+.filtros__linha{display:grid;gap:8px;margin-bottom:12px}
 .resumo-topo .hero{margin-top:0}
 /* ====
-22c. Calendário de saldo por dia
+22c. Calendário de saldo acumulado por dia
 ==== */
 .cal-wrap{margin-top:14px;padding-top:14px;border-top:1px solid var(--linha)}
 .cal-topo{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
@@ -618,7 +621,20 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   font-size:10px;font-weight:700;letter-spacing:.13em;
   text-transform:uppercase;color:var(--texto-3);
 }
-.cal-topo__meta{font-size:9.5px;font-weight:600;color:var(--texto-4)}
+.cal-topo__meta{font-size:9.5px;font-weight:600;color:var(--texto-4);text-align:right}
+.cal-resumo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.cal-resumo > div{
+  padding:9px 11px;background:var(--fundo);
+  border:1px solid var(--linha);border-radius:var(--raio-sm);
+}
+.cal-resumo span{
+  display:block;font-size:8px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--texto-4);
+}
+.cal-resumo strong{
+  display:block;margin-top:2px;font-size:13px;font-weight:700;
+  font-variant-numeric:tabular-nums;color:var(--texto);
+}
 .cal + .cal{margin-top:16px}
 .cal__cabecalho{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
 .cal__titulo{
@@ -688,6 +704,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   .cal__vazio,.cal__dia{min-height:42px}
   .cal__num{font-size:11.5px}
   .cal__saldo{font-size:8.5px}
+  .cal-resumo strong{font-size:14px}
 }
 @media (min-width:900px){
   .resumo-topo{grid-template-columns:minmax(0,1fr) minmax(300px,360px);gap:16px;align-items:start}
