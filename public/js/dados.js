@@ -114,3 +114,18 @@ export async function transferenciasListar(inicio, fim, bancoId = null) {
 
 export const casaNome = () => chamar('app_casa_nome');
 export const atualizarCasaNome = (nome) => chamar('app_atualizar_casa_nome', { p_nome: nome });
+
+export const transacoesListar = (inicio, fim, filtros = {}) =>
+  chamar('web_listar_transacoes', {
+    p_inicio: inicio,
+    p_fim: fim,
+    p_tipo: filtros.tipo || null,
+    p_status: filtros.status || null,
+    p_categoria: filtros.categoria || null,
+    p_subcategoria: filtros.subcategoria || null,
+    p_responsavel: idOuNulo(filtros.responsavel),
+    p_banco: idOuNulo(filtros.banco),
+    p_descricao: filtros.descricao || null,
+    p_limit: filtros.limit || 50,
+    p_offset: filtros.offset || 0
+  });
