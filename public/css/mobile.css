@@ -126,3 +126,17 @@ Overrides mobile. Carregar DEPOIS de web.css.
     font-size: 11px;
   }
 }
+
+@media (max-width: 560px) {
+  .conta-avatar {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    border-radius: 9px;
+    font-size: 10px;
+  }
+
+  .conta-linha {
+    gap: 8px;
+  }
+}

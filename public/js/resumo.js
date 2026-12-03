@@ -1,5 +1,6 @@
 // public/js/resumo.js
 // Tela de Resumo. Consome apenas as RPCs expostas em dados.js.
+import { sb } from './supabase.js';
 import {
   resumoPeriodo,
   resumoCategorias,
@@ -46,6 +47,13 @@ function lista(dado, chaves) {
 function objeto(dado) {
   if (Array.isArray(dado)) return dado[0] || {};
   return dado && typeof dado === 'object' ? dado : {};
+}
+
+function iniciaisDe(nome) {
+  const partes = String(nome === null || nome === undefined ? '' : nome).trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return '';
+  if (partes.length === 1) return partes[0].slice(0, 2).toLocaleUpperCase('pt-BR');
+  return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
 /* ================= categorias ================= */
@@ -371,6 +379,68 @@ function painelHtml(itens) {
       <span class="rotulo">${esc(i.rotulo)}</span>
       <span class="valor ${i.classe || ''}">${i.valor}</span>
     </div>`).join('') + '</div>';
+}
+
+/* ================= avatar do usuário ================= */
+
+let avatarFeito = false;
+
+async function pintarAvatarUsuario() {
+  if (avatarFeito) return;
+
+  const alvo = document.getElementById('user-avatar');
+  if (!alvo) return;
+
+  let nome = '';
+  let url = '';
+
+  try {
+    const { data } = await sb.auth.getUser();
+    const usuario = data && data.user ? data.user : null;
+    const meta = (usuario && usuario.user_metadata) || {};
+    nome = String(meta.full_name || meta.name || '').trim();
+    url = String(meta.avatar_url || meta.picture || '').trim();
+  } catch (e) {
+    /* sem sessão ou sem metadata: segue para o perfil */
+  }
+
+  if (!url || !nome) {
+    try {
+      const { perfilAtual } = await import('./auth.js');
+      const perfil = await perfilAtual();
+      if (perfil) {
+        nome = nome || String(perfil.nome || '').trim();
+        url = url || String(perfil.avatar_url || '').trim();
+      }
+    } catch (e) {
+      /* perfil indisponível: cai nas iniciais */
+    }
+  }
+
+  const letra = iniciaisDe(nome) || '👤';
+
+  const fallback = () => {
+    const span = document.createElement('span');
+    span.id = 'user-avatar';
+    span.className = 'avatar-letra';
+    span.textContent = letra;
+    return span;
+  };
+
+  if (url) {
+    const img = document.createElement('img');
+    img.id = 'user-avatar';
+    img.className = 'avatar-img';
+    img.src = url;
+    img.alt = nome || 'Avatar do usuário';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { img.replaceWith(fallback()); };
+    alvo.replaceWith(img);
+  } else {
+    alvo.replaceWith(fallback());
+  }
+
+  avatarFeito = true;
 }
 
 /* ================= calendário ================= */
@@ -779,6 +849,23 @@ function blocoCartoes(cartoes) {
     '<div class="bloco"><div class="cartao-uso">' + itens + '</div></div>';
 }
 
+function contaAvatarHtml(c) {
+  const logo = String(c.logo || '').trim();
+  const icone = String(c.icone || '').trim();
+  const cor = String(c.cor || '').trim();
+  const letra = icone || iniciaisDe(c.nome) || '🏦';
+
+  const classes = 'conta-avatar' + (cor ? ' conta-avatar--cor' : '');
+  const estilo = cor ? ' style="background:' + esc(cor) + '"' : '';
+
+  const img = logo
+    ? '<img class="conta-avatar__img" src="' + esc(logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+    : '';
+
+  return '<span class="' + classes + '"' + estilo + ' aria-hidden="true">' +
+    '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
+}
+
 function blocoContas(contas) {
   if (!contas.length) {
     return secaoTopo('Contas') + `
@@ -791,8 +878,13 @@ function blocoContas(contas) {
   const linhas = contas.map((c) => `
     <tr>
       <td>
-        <span class="celula-titulo">${esc(c.nome)}</span>
-        ${c.tipo ? '<span class="celula-meta">' + esc(c.tipo) + '</span>' : ''}
+        <div class="conta-linha">
+          ${contaAvatarHtml(c)}
+          <div class="conta-texto">
+            <span class="celula-titulo">${esc(c.nome)}</span>
+            ${c.tipo ? '<span class="celula-meta">' + esc(c.tipo) + '</span>' : ''}
+          </div>
+        </div>
       </td>
       <td class="num ${c.saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(c.saldo)}</td>
     </tr>`).join('');
@@ -934,6 +1026,8 @@ export async function renderizar() {
   const alvo = document.getElementById('view');
   if (!alvo) return;
 
+  pintarAvatarUsuario();
+
   const seq = ++renderSeq;
 
   marcarNav();
@@ -1068,6 +1162,9 @@ export async function renderizar() {
       id: String(pegar(c, ['id', 'conta_id', 'banco_id', 'uuid'], '') || ''),
       nome: String(pegar(c, ['nome', 'conta', 'banco', 'name', 'descricao'], 'Conta')),
       tipo: String(pegar(c, ['tipo', 'categoria'], '') || ''),
+      cor: String(pegar(c, ['cor', 'color'], '') || ''),
+      icone: String(pegar(c, ['icone', 'icone_nome', 'icon'], '') || ''),
+      logo: String(pegar(c, ['logo', 'logo_url', 'imagem'], '') || ''),
       saldo: num(pegar(c, ['saldo', 'saldo_atual', 'valor'], 0))
     }));
 
