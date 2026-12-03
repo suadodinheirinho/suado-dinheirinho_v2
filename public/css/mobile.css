@@ -59,6 +59,17 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .cal-resumo strong{font-size:12px}
   .cal-topo{flex-wrap:wrap;gap:4px}
   .cal-topo__meta{text-align:left}
+  /* Folha do dia ocupa a tela toda na largura */
+  .dia-modal__painel{max-width:none;max-height:92vh;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}
+  .dia-modal__data{font-size:14px}
+  .dia-kpis{gap:6px}
+  .dia-kpis > div{padding:9px 10px}
+  .dia-kpis strong{font-size:13px}
+  .dia-fecho{padding:11px 12px}
+  .dia-fecho strong{font-size:16px}
+  .dia-item{padding:10px 0;gap:8px}
+  .dia-item__nome{font-size:12.5px}
+  .dia-item__valor{font-size:12.5px}
 }
 @media (max-width:420px){
   .marca span{display:none}
@@ -75,6 +86,9 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .cal__saldo{font-size:7px}
   .livre{grid-template-columns:1fr}
   .livre .campo + .campo{margin-top:8px}
+  .dia-kpis{grid-template-columns:1fr 1fr}
+  .dia-kpis strong{font-size:12.5px}
+  .dia-item__lado{gap:3px}
 }
 @media (max-width:360px){
   .topo__interno{padding:8px 12px}

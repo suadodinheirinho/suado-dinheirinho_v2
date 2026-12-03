@@ -5,6 +5,7 @@ import {
   resumoCategorias,
   resumoTendencia,
   resumoDiario,
+  resumoDiaDetalhe,
   contasSaldos,
   cartoesUso
 } from './dados.js';
@@ -90,6 +91,12 @@ function diasEntre(a, b) {
   return Math.round((b - a) / 86400000) + 1;
 }
 
+function dataLonga(chave) {
+  const d = parseISO(chave);
+  if (isNaN(d.getTime())) return chave;
+  return capitalizar(DIAS_LONGOS[d.getDay()]) + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()] + ' de ' + d.getFullYear();
+}
+
 /* ================= período ================= */
 
 const MODOS = [
@@ -108,7 +115,8 @@ const estado = {
   livreInicio: null,
   livreFim: null,
   bancoId: null,
-  bancos: []
+  bancos: [],
+  diaAberto: null
 };
 
 function periodoAtual() {
@@ -325,26 +333,43 @@ function calendarioHtml(p, diario, erro, banco) {
       const dentro = chave >= p.inicio && chave <= p.fim;
       const reg = mapa.get(chave);
       const tem = Boolean(reg && reg.quantidade > 0);
+      const temPrev = Boolean(reg && reg.quantidadePrevista > 0);
 
       const classes = ['cal__dia'];
       if (!dentro) classes.push('fora');
       if (tem) classes.push('ativo');
       if (tem && reg.acumulado > 0) classes.push('pos');
       if (tem && reg.acumulado < 0) classes.push('neg');
+      if (!tem && temPrev) classes.push('prev');
       if (chave === hojeIso) classes.push('hoje');
 
-      const titulo = tem
-        ? brData(data) + ' · Saldo acumulado ' + brl(reg.acumulado) +
-          ' · No dia ' + brl(reg.saldoDia) +
-          ' · Receitas ' + brl(reg.receitas) + ' · Despesas ' + brl(reg.despesas)
-        : brData(data) + ' · sem movimento';
+      const partes = [brData(data)];
+      if (tem) {
+        partes.push('Saldo acumulado ' + brl(reg.acumulado));
+        partes.push('No dia ' + brl(reg.saldoDia));
+        partes.push('Receitas ' + brl(reg.receitas));
+        partes.push('Despesas ' + brl(reg.despesas));
+      } else {
+        partes.push('sem movimento efetuado');
+      }
+      if (temPrev) {
+        partes.push('Previsto ' + brl(reg.previstoSaldo));
+      }
+      const titulo = partes.join(' · ');
 
       const valor = tem
         ? '<span class="cal__saldo">' + (reg.acumulado < 0 ? '-' : '') + compacto(Math.abs(reg.acumulado)) + '</span>'
+        : temPrev
+          ? '<span class="cal__ponto" aria-hidden="true"></span>'
+          : '';
+
+      const interativo = dentro
+        ? ' data-dia="' + chave + '" role="button" tabindex="0"'
         : '';
 
       celulas.push(
-        '<div class="' + classes.join(' ') + '" title="' + esc(titulo) + '" aria-label="' + esc(titulo) + '">' +
+        '<div class="' + classes.join(' ') + '"' + interativo +
+        ' title="' + esc(titulo) + '" aria-label="' + esc(titulo) + '">' +
         '<span class="cal__num">' + d + '</span>' + valor + '</div>'
       );
     }
@@ -400,7 +425,166 @@ function calendarioHtml(p, diario, erro, banco) {
     <div class="cal__legenda">
       <span><i style="background:var(--verde)"></i>Acumulado positivo</span>
       <span><i style="background:var(--vermelho)"></i>Acumulado negativo</span>
+      <span><i class="cal__legenda-ponto"></i>Só previsto</span>
     </div>`;
+}
+
+/* ================= detalhe do dia ================= */
+
+function linhaTransacao(t) {
+  const dados = t && t.dados && typeof t.dados === 'object' ? t.dados : {};
+  const desc = String(pegar(dados, ['descricao', 'titulo', 'nome', 'historico', 'estabelecimento', 'observacao', 'memo'], 'Lançamento'));
+  const cat = String(pegar(dados, ['categoria', 'categoria_nome', 'plano_conta', 'grupo', 'subcategoria'], '') || '');
+  const banco = String(pegar(t, ['banco', 'conta', 'banco_nome'], '') || '');
+  const valor = num(pegar(t, ['valor', 'valor_responsavel', 'total'], 0));
+  const receita = String(pegar(t, ['tipo'], '')).toLowerCase() === 'receita';
+  const status = pegar(t, ['status', 'situacao'], null);
+
+  const meta = [cat, banco].filter(Boolean).join(' · ');
+
+  return `
+    <li class="dia-item">
+      <div class="dia-item__marca ${receita ? 'receita' : 'despesa'}" aria-hidden="true"></div>
+      <div class="dia-item__texto">
+        <span class="dia-item__nome">${esc(desc)}</span>
+        <span class="dia-item__meta">${esc(meta || (receita ? 'Receita' : 'Despesa'))}</span>
+      </div>
+      <div class="dia-item__lado">
+        <span class="dia-item__valor ${receita ? 'valor-pos' : 'valor-neg'}">${receita ? '+' : '-'}${brl(Math.abs(valor))}</span>
+        ${tokenStatus(status)}
+      </div>
+    </li>`;
+}
+
+function listaTransacoes(itens, vazioTexto) {
+  if (!itens.length) {
+    return '<p class="dia-vazio">' + esc(vazioTexto) + '</p>';
+  }
+  return '<ul class="dia-lista">' + itens.map(linhaTransacao).join('') + '</ul>';
+}
+
+function diaConteudoHtml(d, banco) {
+  const saldoAnterior = num(pegar(d, ['saldo_anterior', 'saldo_inicial', 'abertura'], 0));
+  const receitas = num(pegar(d, ['receitas'], 0));
+  const despesas = num(pegar(d, ['despesas'], 0));
+  const saldoDia = num(pegar(d, ['saldo_dia'], receitas - despesas));
+  const saldoFinal = num(pegar(d, ['saldo_final', 'saldo_acumulado'], saldoAnterior + saldoDia));
+  const quantidade = num(pegar(d, ['quantidade'], 0));
+
+  const prevRec = num(pegar(d, ['previsto_receitas'], 0));
+  const prevDes = num(pegar(d, ['previsto_despesas'], 0));
+  const prevSaldo = num(pegar(d, ['previsto_saldo'], prevRec - prevDes));
+  const prevQtd = num(pegar(d, ['previsto_quantidade'], 0));
+
+  const transacoes = lista(d, ['transacoes']);
+  const previstas = lista(d, ['previstas']);
+
+  const escopo = banco ? ' · ' + esc(banco) : '';
+
+  const blocoPrevisto = (prevQtd > 0 || prevRec > 0 || prevDes > 0)
+    ? `
+      <div class="dia-secao">
+        <div class="dia-secao__topo">
+          <span class="dia-secao__titulo">Previstos${escopo}</span>
+          <span class="dia-secao__meta">${prevQtd} ${prevQtd === 1 ? 'lançamento' : 'lançamentos'}</span>
+        </div>
+        <div class="dia-kpis dia-kpis--prev">
+          <div><span>Receitas</span><strong class="valor-pos">${brl(prevRec)}</strong></div>
+          <div><span>Despesas</span><strong class="valor-neg">${brl(prevDes)}</strong></div>
+          <div><span>Saldo previsto</span><strong class="${prevSaldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(prevSaldo)}</strong></div>
+        </div>
+        ${listaTransacoes(previstas, 'Nenhum lançamento previsto para este dia.')}
+      </div>`
+    : '';
+
+  return `
+    <div class="dia-kpis">
+      <div><span>Saldo anterior</span><strong>${brl(saldoAnterior)}</strong></div>
+      <div><span>Receitas</span><strong class="valor-pos">${brl(receitas)}</strong></div>
+      <div><span>Despesas</span><strong class="valor-neg">${brl(despesas)}</strong></div>
+      <div><span>Saldo do dia</span><strong class="${saldoDia < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldoDia)}</strong></div>
+    </div>
+
+    <div class="dia-fecho">
+      <span>Saldo ao fim do dia</span>
+      <strong class="${saldoFinal < 0 ? 'valor-neg' : ''}">${brl(saldoFinal)}</strong>
+    </div>
+
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Transações efetuadas${escopo}</span>
+        <span class="dia-secao__meta">${quantidade} ${quantidade === 1 ? 'lançamento' : 'lançamentos'}</span>
+      </div>
+      ${listaTransacoes(transacoes, 'Nenhuma transação efetuada neste dia.')}
+    </div>
+
+    ${blocoPrevisto}`;
+}
+
+function diaModalShell() {
+  let el = document.getElementById('dia-modal');
+  if (el) return el;
+
+  el = document.createElement('div');
+  el.id = 'dia-modal';
+  el.className = 'dia-modal';
+  el.hidden = true;
+  el.innerHTML = `
+    <div class="dia-modal__fundo" data-fechar-dia></div>
+    <div class="dia-modal__painel" role="dialog" aria-modal="true" aria-labelledby="dia-modal-titulo">
+      <header class="dia-modal__topo">
+        <div class="dia-modal__cabeca">
+          <p class="eyebrow" id="dia-modal-titulo">Detalhe do dia</p>
+          <p class="dia-modal__data" data-dia-data></p>
+        </div>
+        <button class="btn-icone" type="button" data-fechar-dia aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dia-modal__corpo" data-dia-corpo><p class="carregando">Carregando…</p></div>
+    </div>`;
+
+  document.body.appendChild(el);
+
+  el.querySelectorAll('[data-fechar-dia]').forEach((b) => {
+    b.addEventListener('click', fecharDia);
+  });
+
+  return el;
+}
+
+function fecharDia() {
+  const el = document.getElementById('dia-modal');
+  if (el) el.hidden = true;
+  estado.diaAberto = null;
+  document.body.classList.remove('sem-rolagem');
+}
+
+async function abrirDia(chave) {
+  if (!chave) return;
+
+  estado.diaAberto = chave;
+  const el = diaModalShell();
+  const dataEl = el.querySelector('[data-dia-data]');
+  const corpo = el.querySelector('[data-dia-corpo]');
+
+  if (dataEl) dataEl.textContent = dataLonga(chave);
+  if (corpo) corpo.innerHTML = '<p class="carregando">Carregando…</p>';
+
+  el.hidden = false;
+  document.body.classList.add('sem-rolagem');
+
+  const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
+
+  try {
+    const dado = await resumoDiaDetalhe(chave, estado.bancoId);
+    if (estado.diaAberto !== chave) return;
+    if (corpo) corpo.innerHTML = diaConteudoHtml(objeto(dado), bancoSel ? bancoSel.nome : null);
+  } catch (e) {
+    if (estado.diaAberto !== chave) return;
+    const msg = e && e.message ? e.message : String(e);
+    if (corpo) corpo.innerHTML = '<div class="aviso aviso--erro">Não foi possível carregar o dia: ' + esc(msg) + '</div>';
+  }
 }
 
 /* ================= blocos ================= */
@@ -473,6 +657,7 @@ function tokenStatus(status) {
   if (s.indexOf('vencid') >= 0 || s.indexOf('atras') >= 0) return '<span class="token token--vencido">Vencido</span>';
   if (s.indexOf('proxim') >= 0 || s.indexOf('avencer') >= 0 || s.indexOf('aberto') >= 0) return '<span class="token token--proximo">A vencer</span>';
   if (s.indexOf('emdia') >= 0 || s.indexOf('pago') >= 0 || s.indexOf('fechad') >= 0) return '<span class="token token--emdia">Em dia</span>';
+  if (s.indexOf('pendent') >= 0 || s.indexOf('previst') >= 0 || s.indexOf('agendad') >= 0) return '<span class="token token--proximo">Previsto</span>';
   return '';
 }
 
@@ -614,6 +799,16 @@ function ligarControles() {
       renderizar();
     });
   });
+
+  raiz.querySelectorAll('[data-dia]').forEach((cel) => {
+    cel.addEventListener('click', () => abrirDia(cel.dataset.dia));
+    cel.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        abrirDia(cel.dataset.dia);
+      }
+    });
+  });
 }
 
 /* ================= render ================= */
@@ -696,7 +891,9 @@ export async function renderizar() {
         despesas: num(pegar(d, ['despesas', 'despesa', 'saidas'], 0)),
         saldoDia,
         acumulado: acumulado === null ? saldoDia : num(acumulado),
-        quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0))
+        quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0)),
+        previstoSaldo: num(pegar(d, ['previsto_saldo', 'previsto'], 0)),
+        quantidadePrevista: num(pegar(d, ['quantidade_prevista', 'previsto_quantidade'], 0))
       };
     })
     .filter((d) => d.dia)
@@ -789,7 +986,12 @@ export async function renderizar() {
   partes.push(blocoContas(contas));
 
   corpo.innerHTML = partes.join('');
+
+  ligarControles();
 }
 
 window.renderizar = renderizar;
 window.addEventListener('hashchange', () => { renderizar(); });
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && estado.diaAberto) fecharDia();
+});
