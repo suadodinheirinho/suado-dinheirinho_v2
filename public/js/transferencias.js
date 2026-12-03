@@ -393,7 +393,6 @@ function linhaHtml(t) {
       <td class="col-resp">
         <div class="conta-linha">
           ${avatarPessoaHtml(t.responsavel)}
-          <span class="conta-nome">${esc(t.responsavel.nome || '—')}</span>
         </div>
       </td>
       <td class="num col-valor">${valorCelula(t)}</td>
