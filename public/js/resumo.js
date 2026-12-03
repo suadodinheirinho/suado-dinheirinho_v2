@@ -48,6 +48,69 @@ function objeto(dado) {
   return dado && typeof dado === 'object' ? dado : {};
 }
 
+/* ================= categorias ================= */
+
+const CATEGORIAS = {
+  alimentacao: { rotulo: 'Alimentação', icone: '🍽️' },
+  mercado: { rotulo: 'Mercado', icone: '🛒' },
+  restaurantes: { rotulo: 'Restaurantes', icone: '🍴' },
+  transporte: { rotulo: 'Transporte', icone: '🚗' },
+  moradia: { rotulo: 'Moradia', icone: '🏠' },
+  saude: { rotulo: 'Saúde', icone: '🩺' },
+  educacao: { rotulo: 'Educação', icone: '🎓' },
+  lazer_entretenimento: { rotulo: 'Lazer e entretenimento', icone: '🎬' },
+  compras_e_bens_duraveis: { rotulo: 'Compras e bens duráveis', icone: '🛍️' },
+  utilidades_e_servicos: { rotulo: 'Utilidades e serviços', icone: '💡' },
+  doacoes_contribuicoes: { rotulo: 'Doações e contribuições', icone: '🤝' },
+  outras_despesas: { rotulo: 'Outras despesas', icone: '📦' },
+  assinaturas: { rotulo: 'Assinaturas', icone: '🔁' },
+  vestuario: { rotulo: 'Vestuário', icone: '👕' },
+  viagem: { rotulo: 'Viagem', icone: '✈️' },
+  pets: { rotulo: 'Pets', icone: '🐾' },
+  impostos_taxas: { rotulo: 'Impostos e taxas', icone: '🧾' },
+  seguros: { rotulo: 'Seguros', icone: '🛡️' },
+  investimentos: { rotulo: 'Investimentos', icone: '📈' },
+  manutencao: { rotulo: 'Manutenção', icone: '🔧' },
+  beleza_cuidados: { rotulo: 'Beleza e cuidados', icone: '💅' },
+  presentes: { rotulo: 'Presentes', icone: '🎁' },
+  filhos: { rotulo: 'Filhos', icone: '👶' },
+  salario: { rotulo: 'Salário', icone: '💼' },
+  renda_extra: { rotulo: 'Renda extra', icone: '💰' },
+  transferencias: { rotulo: 'Transferências', icone: '🔄' },
+  fatura_cartao: { rotulo: 'Fatura do cartão', icone: '💳' },
+  sem_categoria: { rotulo: 'Sem categoria', icone: '🏷️' }
+};
+
+function normalizarSlug(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function tituloDeSlug(slug) {
+  return slug.split('_').filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(' ');
+}
+
+function categoriaInfo(valor) {
+  const bruto = String(valor === null || valor === undefined ? '' : valor).trim();
+  if (!bruto) return { nome: 'Sem categoria', icone: '🏷️' };
+
+  const chave = normalizarSlug(bruto);
+  const achado = CATEGORIAS[chave];
+  if (achado) return { nome: achado.rotulo, icone: achado.icone };
+
+  if (/\s/.test(bruto) || /[A-ZÀ-Ý]/.test(bruto)) {
+    return { nome: bruto, icone: '🏷️' };
+  }
+
+  return { nome: tituloDeSlug(chave), icone: '🏷️' };
+}
+
 /* ================= datas ================= */
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
@@ -626,7 +689,10 @@ function blocoCategorias(categorias, total) {
     return `
       <div class="cat${classe}">
         <div class="cat__topo">
-          <span class="cat__nome">${esc(c.nome)}</span>
+          <span class="cat__nome">
+            <span class="cat__icone" aria-hidden="true">${esc(c.icone)}</span>
+            <span class="cat__texto">${esc(c.nome)}</span>
+          </span>
           <span class="cat__valor">${brl(c.valor)}</span>
         </div>
         <div class="progresso"><span style="width:${largura.toFixed(1)}%"></span></div>
@@ -893,7 +959,10 @@ export async function renderizar() {
           ${livreHtml(p)}
           <div id="calendario" class="cal-wrap"><p class="carregando">Carregando…</p></div>
         </div>
-        <div id="hero-slot"></div>
+        <div class="resumo-lado">
+          <div id="hero-slot"></div>
+          <div id="contas-slot" class="lado-contas"></div>
+        </div>
       </div>
       <div id="resumo-corpo"><p class="carregando">Carregando…</p></div>
     </section>`;
@@ -926,11 +995,16 @@ export async function renderizar() {
   const saldoPendente = num(pegar(periodo, ['saldo_pendente'], receitasPrevistas - despesasPrevistas));
 
   const categorias = (cat.status === 'fulfilled' ? lista(cat.value, ['categorias', 'itens', 'dados', 'resumo']) : [])
-    .map((c) => ({
-      nome: String(pegar(c, ['categoria', 'nome', 'name', 'descricao', 'label'], 'Sem categoria')),
-      valor: num(pegar(c, ['total', 'valor', 'soma', 'amount'], 0)),
-      percentual: pegar(c, ['percentual', 'porcentagem', 'percent', 'pct'], null)
-    }))
+    .map((c) => {
+      const bruto = pegar(c, ['categoria', 'nome', 'name', 'descricao', 'label', 'slug'], 'Sem categoria');
+      const info = categoriaInfo(bruto);
+      return {
+        nome: info.nome,
+        icone: info.icone,
+        valor: num(pegar(c, ['total', 'valor', 'soma', 'amount'], 0)),
+        percentual: pegar(c, ['percentual', 'porcentagem', 'percent', 'pct'], null)
+      };
+    })
     .filter((c) => c.valor > 0)
     .sort((a, b) => b.valor - a.valor);
 
@@ -1034,6 +1108,9 @@ export async function renderizar() {
   const heroSlot = document.getElementById('hero-slot');
   if (heroSlot) heroSlot.innerHTML = heroHtml(hero, p, bancoSel ? bancoSel.nome : null);
 
+  const contasSlot = document.getElementById('contas-slot');
+  if (contasSlot) contasSlot.innerHTML = blocoContas(contas);
+
   const calSlot = document.getElementById('calendario');
   if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario, bancoSel ? bancoSel.nome : null);
 
@@ -1057,7 +1134,6 @@ export async function renderizar() {
   partes.push(blocoCategorias(categorias, totalCategorias));
   partes.push(blocoTendencia(tendencia));
   partes.push(blocoCartoes(cartoes));
-  partes.push(blocoContas(contas));
 
   corpo.innerHTML = partes.join('');
 }

@@ -109,3 +109,20 @@ Overrides mobile. Carregar DEPOIS de web.css.
     font-size: 13.5px;
   }
 }
+
+@media (max-width: 560px) {
+  .resumo-lado {
+    gap: 12px;
+  }
+
+  .lado-contas .bloco {
+    padding: 0 12px;
+  }
+
+  .cat__icone {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    font-size: 11px;
+  }
+}
