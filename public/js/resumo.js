@@ -13,7 +13,10 @@ import {
   fecharDetalhe,
   aoMudarFiltro,
   itensFiltrados,
-  filtrosAtivos
+  filtrosAtivos,
+  filtrosLancamentosHtml,
+  ligarFiltrosLancamentos,
+  definirBancoFiltro
 } from './transferencias.js';
 import { agregar } from './agregados.js';
 import { renderTransacoes, fecharDetalheTransacao } from './transacoes.js';
@@ -113,7 +116,7 @@ function inicioSemana(d) {
 }
 
 function diasEntre(a, b) {
-  return Math.round((b - a) / 8640000) + 1;
+  return Math.round((b - a) / 86400000) + 1;
 }
 
 function dataLonga(chave) {
@@ -423,7 +426,7 @@ function mesesDoPeriodo(inicio, fim) {
   return out;
 }
 
-function calendarioHtml(p, diario, erro, banco, resumo) {
+function calendarioHtml(p, diario, erro, banco, caixa) {
   const mapa = new Map(diario.map((d) => [d.dia, d]));
   const todos = mesesDoPeriodo(p.inicio, p.fim);
   const meses = todos.slice(0, 6);
@@ -501,11 +504,11 @@ function calendarioHtml(p, diario, erro, banco, resumo) {
   const comMovimento = diario.filter((d) => d.quantidade > 0).length;
   const primeiroReg = diario.length ? diario[0] : null;
   const ultimoReg = diario.length ? diario[diario.length - 1] : null;
-  const abertura = resumo && Number.isFinite(resumo.abertura)
-    ? resumo.abertura
+  const abertura = caixa && Number.isFinite(caixa.abertura)
+    ? caixa.abertura
     : primeiroReg ? primeiroReg.acumulado - primeiroReg.saldoDia : 0;
-  const fechamento = resumo && Number.isFinite(resumo.fechamento)
-    ? resumo.fechamento
+  const fechamento = caixa && Number.isFinite(caixa.fechamento)
+    ? caixa.fechamento
     : ultimoReg ? ultimoReg.acumulado : abertura;
 
   const nota = todos.length > meses.length
@@ -520,7 +523,7 @@ function calendarioHtml(p, diario, erro, banco, resumo) {
     ? '<p class="cal__nota">Nenhum movimento neste período.</p>'
     : '';
 
-  const resumo = erro ? '' : `
+  const caixaHtml = erro ? '' : `
     <div class="cal-resumo">
       <div><span>Abertura</span><strong>${brl(abertura)}</strong></div>
       <div><span>Fechamento</span><strong>${brl(fechamento)}</strong></div>
@@ -534,7 +537,7 @@ function calendarioHtml(p, diario, erro, banco, resumo) {
       <span class="cal-topo__meta">${comMovimento} ${comMovimento === 1 ? 'dia com movimento' : 'dias com movimento'}</span>
     </div>
     ${aviso}
-    ${resumo}
+    ${caixaHtml}
     ${blocos}
     ${nota}
     ${vazio}
@@ -1116,31 +1119,6 @@ export async function renderizar() {
 
   if (seq !== renderSeq) return;
 
-  const periodo = per.status === 'fulfilled' ? objeto(per.value) : {};
-
-  const receitasRealizadas = num(pegar(periodo, ['receitas_realizadas', 'receita_realizada', 'receitas_pagas'], 0));
-  const receitasPrevistas = num(pegar(periodo, ['receitas_previstas', 'receita_prevista', 'receitas_pendentes'], 0));
-  const despesasRealizadas = num(pegar(periodo, ['despesas_realizadas', 'despesa_realizada', 'despesas_pagas'], 0));
-  const despesasPrevistas = num(pegar(periodo, ['despesas_previstas', 'despesa_prevista', 'despesas_pendentes'], 0));
-  const saldoRealizado = num(pegar(periodo, ['saldo_realizado'], receitasRealizadas - despesasRealizadas));
-  const saldoPendente = num(pegar(periodo, ['saldo_pendente'], receitasPrevistas - despesasPrevistas));
-
-  const categorias = (cat.status === 'fulfilled' ? lista(cat.value, ['categorias', 'itens', 'dados', 'resumo']) : [])
-    .map((c) => {
-      const bruto = pegar(c, ['categoria', 'nome', 'name', 'descricao', 'label', 'slug'], 'Sem categoria');
-      const info = categoriaInfo(bruto);
-      return {
-        nome: info.nome,
-        icone: info.icone,
-        valor: num(pegar(c, ['total', 'valor', 'soma', 'amount'], 0)),
-        percentual: pegar(c, ['percentual', 'porcentagem', 'percent', 'pct'], null)
-      };
-    })
-    .filter((c) => c.valor > 0)
-    .sort((a, b) => b.valor - a.valor);
-
-  const totalCategorias = categorias.reduce((s, c) => s + c.valor, 0);
-
   const diario = (dia.status === 'fulfilled' ? lista(dia.value, ['dias', 'itens', 'dados']) : [])
     .map((d) => {
       const saldoDia = num(pegar(d, ['saldo_dia', 'saldo', 'resultado', 'liquido'], 0));
@@ -1189,24 +1167,6 @@ export async function renderizar() {
   }
 
   const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
-
-  const hero = {
-    receitasRealizadas,
-    receitasPrevistas,
-    despesasRealizadas,
-    despesasPrevistas,
-    saldoRealizado,
-    saldoPendente
-  };
-
-  if (bancoSel && dia.status === 'fulfilled') {
-    hero.receitasRealizadas = diario.reduce((s, d) => s + d.receitas, 0);
-    hero.despesasRealizadas = diario.reduce((s, d) => s + d.despesas, 0);
-    hero.receitasPrevistas = diario.reduce((s, d) => s + d.previstoReceitas, 0);
-    hero.despesasPrevistas = diario.reduce((s, d) => s + d.previstoDespesas, 0);
-    hero.saldoRealizado = hero.receitasRealizadas - hero.despesasRealizadas;
-    hero.saldoPendente = hero.receitasPrevistas - hero.despesasPrevistas;
-  }
 
   contextoResumo = {
     p,
