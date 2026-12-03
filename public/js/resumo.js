@@ -750,14 +750,27 @@ function placeholder(rota) {
 }
 
 /* ================= controles ================= */
+/* Delegacao unica no #view: o elemento sobrevive aos innerHTML,
+   entao os handlers sao ligados uma vez so e nao acumulam. */
+
+let controlesLigados = false;
 
 function ligarControles() {
+  if (controlesLigados) return;
+
   const raiz = document.getElementById('view');
   if (!raiz) return;
 
-  raiz.querySelectorAll('[data-modo]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const novo = b.dataset.modo;
+  controlesLigados = true;
+
+  raiz.addEventListener('click', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    const modo = alvo.closest('[data-modo]');
+    if (modo) {
+      ev.preventDefault();
+      const novo = modo.dataset.modo;
       if (estado.modo === novo) return;
 
       if (novo === 'livre' && (!estado.livreInicio || !estado.livreFim)) {
@@ -769,53 +782,72 @@ function ligarControles() {
       estado.modo = novo;
       estado.deslocamento = 0;
       renderizar();
-    });
-  });
+      return;
+    }
 
-  raiz.querySelectorAll('[data-nav]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const acao = b.dataset.nav;
+    const nav = alvo.closest('[data-nav]');
+    if (nav) {
+      ev.preventDefault();
+      if (nav.disabled) return;
+
+      const acao = nav.dataset.nav;
       if (acao === 'prev') estado.deslocamento -= 1;
       else if (acao === 'next') {
         if (estado.deslocamento >= 0) return;
         estado.deslocamento += 1;
       } else estado.deslocamento = 0;
+
       renderizar();
-    });
+      return;
+    }
+
+    const dia = alvo.closest('[data-dia]');
+    if (dia) {
+      ev.preventDefault();
+      abrirDia(dia.dataset.dia);
+    }
   });
 
-  raiz.querySelectorAll('[data-livre]').forEach((inp) => {
-    inp.addEventListener('change', () => {
-      const v = inp.value || null;
-      if (inp.dataset.livre === 'inicio') estado.livreInicio = v;
+  raiz.addEventListener('change', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.matches('[data-banco]')) {
+      estado.bancoId = alvo.value || null;
+      renderizar();
+      return;
+    }
+
+    if (alvo.matches('[data-livre]')) {
+      const v = alvo.value || null;
+      if (alvo.dataset.livre === 'inicio') estado.livreInicio = v;
       else estado.livreFim = v;
       renderizar();
-    });
+    }
   });
 
-  raiz.querySelectorAll('[data-banco]').forEach((sel) => {
-    sel.addEventListener('change', () => {
-      estado.bancoId = sel.value || null;
-      renderizar();
-    });
-  });
+  raiz.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
 
-  raiz.querySelectorAll('[data-dia]').forEach((cel) => {
-    cel.addEventListener('click', () => abrirDia(cel.dataset.dia));
-    cel.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        abrirDia(cel.dataset.dia);
-      }
-    });
+    const dia = alvo.closest('[data-dia]');
+    if (!dia) return;
+
+    ev.preventDefault();
+    abrirDia(dia.dataset.dia);
   });
 }
 
 /* ================= render ================= */
 
+let renderSeq = 0;
+
 export async function renderizar() {
   const alvo = document.getElementById('view');
   if (!alvo) return;
+
+  const seq = ++renderSeq;
 
   marcarNav();
 
@@ -855,6 +887,8 @@ export async function renderizar() {
     cartoesUso(),
     contasSaldos()
   ]);
+
+  if (seq !== renderSeq) return;
 
   const periodo = per.status === 'fulfilled' ? objeto(per.value) : {};
   const receitas = num(pegar(periodo, ['receitas', 'receita', 'total_receitas', 'entradas', 'total_entradas'], 0));
@@ -986,8 +1020,6 @@ export async function renderizar() {
   partes.push(blocoContas(contas));
 
   corpo.innerHTML = partes.join('');
-
-  ligarControles();
 }
 
 window.renderizar = renderizar;
