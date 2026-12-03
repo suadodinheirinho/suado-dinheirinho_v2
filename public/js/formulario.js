@@ -1,0 +1,678 @@
+// public/js/formulario.js
+// Formulário de lançamento em pop-up, usado no web e no mobile.
+// Consome dados.js (RPCs) e presets.js (categorias e bancos em JSON).
+
+import {
+  transacaoSalvar,
+  transacaoObter,
+  pessoasListar,
+  usuarioAtual,
+  contasSaldos
+} from './dados.js';
+
+import {
+  arvoreCategorias,
+  subcategoriasDe,
+  rotuloCategoria,
+  iconeCategoria,
+  caminhoLogo
+} from './presets.js';
+
+/* ==== utilidades ==== */
+
+const MOEDA = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl = (v) => MOEDA.format(Number(v) || 0);
+
+function num(v) {
+  const s = String(v === null || v === undefined ? '' : v).replace(/\s/g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+const ENTIDADES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ENTIDADES[c]);
+
+function pegar(obj, chaves, padrao) {
+  const alvo = padrao === undefined ? null : padrao;
+  if (!obj || typeof obj !== 'object') return alvo;
+  const mapa = new Map(Object.keys(obj).map((k) => [k.toLowerCase(), k]));
+  for (let i = 0; i < chaves.length; i += 1) {
+    const real = mapa.get(String(chaves[i]).toLowerCase());
+    if (real !== undefined) {
+      const v = obj[real];
+      if (v !== null && v !== undefined && v !== '') return v;
+    }
+  }
+  return alvo;
+}
+
+function lista(dado, chaves) {
+  if (Array.isArray(dado)) return dado;
+  const v = pegar(dado, chaves, []);
+  return Array.isArray(v) ? v : [];
+}
+
+function hojeISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
+function iniciaisDe(nome) {
+  const partes = String(nome === null || nome === undefined ? '' : nome).trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return '';
+  if (partes.length === 1) return partes[0].slice(0, 2).toLocaleUpperCase('pt-BR');
+  return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
+}
+
+/* ==== estado ==== */
+
+const estado = {
+  item: null,
+  onSalvo: null,
+  bancos: [],
+  pessoas: [],
+  eu: null,
+  apoioCarregado: false,
+  rateioLigado: false,
+  rateio: [],
+  salvando: false
+};
+
+const el = (id) => document.getElementById(id);
+
+function formulario() {
+  const raiz = el('form-transacao');
+  return raiz ? raiz.querySelector('form') : null;
+}
+
+function campo(nome) {
+  const f = formulario();
+  return f ? f.elements.namedItem(nome) : null;
+}
+
+/* ==== montagem ==== */
+
+function opcoesCategoria() {
+  const grupos = arvoreCategorias();
+
+  const blocos = grupos.map((g) => {
+    const itens = g.categorias.map((c) =>
+      '<option value="' + esc(c.chave) + '">' +
+      esc((c.icone ? c.icone + ' ' : '') + c.rotulo) + '</option>').join('');
+
+    if (!itens) return '';
+    return '<optgroup label="' + esc((g.icone ? g.icone + ' ' : '') + g.rotulo) + '">' + itens + '</optgroup>';
+  }).filter(Boolean);
+
+  return ['<option value="">Sem categoria</option>'].concat(blocos).join('');
+}
+
+function montar() {
+  if (el('form-transacao')) return;
+
+  const html = `
+    <div class="dia-modal" id="form-transacao" hidden>
+      <div class="dia-modal__fundo" data-fechar></div>
+      <div class="dia-modal__painel dia-modal__painel--form" role="dialog" aria-modal="true" aria-labelledby="form-titulo">
+        <header class="dia-modal__cabeca">
+          <div>
+            <p class="eyebrow">Lançamento</p>
+            <h3 class="dia-modal__titulo" id="form-titulo">Novo lançamento</h3>
+          </div>
+          <button class="dia-modal__fechar" type="button" data-fechar aria-label="Fechar">×</button>
+        </header>
+
+        <form class="form-transacao" novalidate>
+          <div class="form__grade">
+            <label class="campo">
+              <span class="campo__rotulo">Tipo</span>
+              <select name="tipo">
+                <option value="despesa">Despesa</option>
+                <option value="receita">Receita</option>
+                <option value="transferencia">Transferência</option>
+              </select>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Data</span>
+              <input type="date" name="data" required>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Valor</span>
+              <input type="number" name="valor" step="0.01" min="0" inputmode="decimal" placeholder="0,00" required>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Status</span>
+              <select name="status">
+                <option value="previsto">Previsto</option>
+                <option value="realizado">Realizado</option>
+              </select>
+            </label>
+
+            <label class="campo campo--largo">
+              <span class="campo__rotulo">Descrição</span>
+              <input type="text" name="descricao" maxlength="120" placeholder="Ex.: Mercado do mês" required>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Categoria</span>
+              <select name="categoria">${opcoesCategoria()}</select>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Subcategoria</span>
+              <select name="subcategoria"><option value="">Sem subcategoria</option></select>
+            </label>
+
+            <label class="campo">
+              <span class="campo__rotulo">Conta</span>
+              <select name="banco"><option value="">Selecione a conta</option></select>
+            </label>
+
+            <label class="campo" data-destino hidden>
+              <span class="campo__rotulo">Conta de destino</span>
+              <select name="banco_destino"><option value="">Selecione o destino</option></select>
+            </label>
+          </div>
+
+          <div class="rateio">
+            <label class="rateio__chave">
+              <input type="checkbox" name="rateio">
+              <span>Dividir entre responsáveis</span>
+            </label>
+            <div class="rateio__lista" id="rateio-lista"></div>
+            <p class="rateio__resumo" id="rateio-resumo"></p>
+          </div>
+
+          <div class="form__rodape">
+            <p class="form__erro" id="form-erro" hidden></p>
+            <div class="form__acoes">
+              <button class="form-btn form-btn--fantasma" type="button" data-fechar>Cancelar</button>
+              <button class="form-btn form-btn--primario" type="submit">Salvar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>`;
+
+  const hospede = document.createElement('div');
+  hospede.innerHTML = html;
+  document.body.appendChild(hospede.firstElementChild);
+}
+
+/* ==== apoio (contas e pessoas) ==== */
+
+function bancosDe(dado) {
+  return lista(dado, ['contas', 'bancos', 'itens', 'dados', 'registros', 'rows'])
+    .map((b) => ({
+      id: String(pegar(b, ['id', 'banco_id', 'conta_id'], '') || ''),
+      nome: String(pegar(b, ['nome', 'name', 'banco_nome', 'conta_nome'], '') || ''),
+      logo: caminhoLogo(pegar(b, ['logo', 'banco_logo', 'icone_url'], '') || ''),
+      cor: String(pegar(b, ['cor', 'banco_cor'], '') || '')
+    }))
+    .filter((b) => b.id && b.nome);
+}
+
+function pessoasDe(dado) {
+  return lista(dado, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
+    .map((p) => ({
+      id: String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || ''),
+      nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'email'], '') || ''),
+      avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture'], '') || '')
+    }))
+    .filter((p) => p.id);
+}
+
+async function carregarApoio() {
+  if (estado.apoioCarregado) return;
+
+  const [contas, pessoas, eu] = await Promise.all([
+    contasSaldos().catch(() => null),
+    pessoasListar().catch(() => null),
+    usuarioAtual().catch(() => null)
+  ]);
+
+  estado.bancos = bancosDe(contas);
+  estado.pessoas = pessoasDe(pessoas);
+  estado.eu = eu;
+  estado.apoioCarregado = true;
+
+  pintarBancos();
+}
+
+function pintarBancos() {
+  const opcoes = ['<option value="">Selecione a conta</option>']
+    .concat(estado.bancos.map((b) =>
+      '<option value="' + esc(b.id) + '">' + esc(b.nome) + '</option>'))
+    .join('');
+
+  const conta = campo('banco');
+  if (conta) conta.innerHTML = opcoes;
+
+  const destino = campo('banco_destino');
+  if (destino) {
+    destino.innerHTML = opcoes.replace('Selecione a conta', 'Selecione o destino');
+  }
+}
+
+/* ==== dependências entre campos ==== */
+
+function sincronizarSubcategorias(selecionada) {
+  const alvo = campo('subcategoria');
+  if (!alvo) return;
+
+  const cat = campo('categoria') ? campo('categoria').value : '';
+  const subs = cat ? subcategoriasDe(cat) : [];
+  const atual = selecionada === undefined ? alvo.value : selecionada;
+
+  alvo.innerHTML = ['<option value="">Sem subcategoria</option>']
+    .concat(subs.map((s) =>
+      '<option value="' + esc(s.chave) + '">' + esc(s.rotulo) + '</option>'))
+    .join('');
+
+  alvo.value = subs.some((s) => s.chave === atual) ? atual : '';
+  alvo.disabled = !subs.length;
+}
+
+function sincronizarTipo() {
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+  const bloco = el('form-transacao') ? el('form-transacao').querySelector('[data-destino]') : null;
+  if (bloco) bloco.hidden = tipo !== 'transferencia';
+}
+
+/* ==== rateio ==== */
+
+function totalAtual() {
+  return num(campo('valor') ? campo('valor').value : 0);
+}
+
+function distribuir() {
+  const ativos = estado.rateio.filter((r) => r.ativo);
+  const total = totalAtual();
+
+  if (!ativos.length) {
+    estado.rateio.forEach((r) => { r.valor = 0; });
+    pintarRateio();
+    return;
+  }
+
+  const centavos = Math.round(total * 100);
+  const base = Math.floor(centavos / ativos.length);
+  const resto = centavos - base * ativos.length;
+
+  estado.rateio.forEach((r) => { r.valor = 0; });
+  ativos.forEach((r, i) => { r.valor = (base + (i < resto ? 1 : 0)) / 100; });
+
+  pintarRateio();
+}
+
+function pintarRateio() {
+  const alvo = el('rateio-lista');
+  if (!alvo) return;
+
+  if (!estado.rateioLigado) {
+    alvo.innerHTML = '';
+    resumoRateio();
+    return;
+  }
+
+  if (!estado.rateio.length) {
+    alvo.innerHTML = '<p class="rateio__vazio">Nenhuma pessoa encontrada para dividir.</p>';
+    resumoRateio();
+    return;
+  }
+
+  alvo.innerHTML = estado.rateio.map((r) => {
+    const letra = iniciaisDe(r.nome) || '👤';
+    const img = r.avatar
+      ? '<img class="conta-avatar__img" src="' + esc(r.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+      : '';
+
+    return `
+      <label class="rateio__linha">
+        <input type="checkbox" data-rateio-id="${esc(r.id)}"${r.ativo ? ' checked' : ''}>
+        <span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">
+          <span class="conta-avatar__letra">${esc(letra)}</span>${img}
+        </span>
+        <span class="rateio__nome">${esc(r.nome)}</span>
+        <input class="rateio__valor" type="number" step="0.01" min="0" inputmode="decimal"
+          data-rateio-valor="${esc(r.id)}" value="${num(r.valor).toFixed(2)}"${r.ativo ? '' : ' disabled'}>
+      </label>`;
+  }).join('');
+
+  resumoRateio();
+}
+
+function resumoRateio() {
+  const alvo = el('rateio-resumo');
+  if (!alvo) return;
+
+  if (!estado.rateioLigado) {
+    alvo.textContent = '';
+    alvo.className = 'rateio__resumo';
+    return;
+  }
+
+  const soma = estado.rateio.filter((r) => r.ativo).reduce((s, r) => s + num(r.valor), 0);
+  const total = totalAtual();
+  const diferenca = Math.round((total - soma) * 100) / 100;
+
+  if (!estado.rateio.some((r) => r.ativo)) {
+    alvo.textContent = 'Marque quem participa deste lançamento.';
+    alvo.className = 'rateio__resumo rateio__resumo--alerta';
+    return;
+  }
+
+  if (Math.abs(diferenca) < 0.01) {
+    alvo.textContent = 'Partes somam ' + brl(soma) + ' do total de ' + brl(total) + '.';
+    alvo.className = 'rateio__resumo rateio__resumo--ok';
+    return;
+  }
+
+  alvo.textContent = 'Partes somam ' + brl(soma) + ' — faltam ' + brl(Math.abs(diferenca)) + ' para ' + brl(total) + '.';
+  alvo.className = 'rateio__resumo rateio__resumo--alerta';
+}
+
+/* ==== preenchimento ==== */
+
+function mesclar(item, completo) {
+  const base = item || {};
+  if (!completo || typeof completo !== 'object') return base;
+
+  return {
+    id: base.id,
+    tipo: String(pegar(completo, ['tipo'], base.tipo) || 'despesa'),
+    data: String(pegar(completo, ['data', 'data_ref', 'dia'], base.data) || '').slice(0, 10),
+    valor: num(pegar(completo, ['valor', 'valor_total', 'total'], base.valor)),
+    descricao: String(pegar(completo, ['descricao', 'historico', 'observacao'], base.descricao) || ''),
+    categoria: String(pegar(completo, ['categoria', 'categoria_text'], base.categoria) || ''),
+    subcategoria: String(pegar(completo, ['subcategoria', 'subcategoria_text'], base.subcategoria) || ''),
+    status: String(pegar(completo, ['status', 'situacao'], base.status) || 'previsto'),
+    banco: base.banco || {
+      id: String(pegar(completo, ['banco_id', 'conta_id'], '') || ''),
+      nome: ''
+    },
+    responsaveis: Array.isArray(base.responsaveis) ? base.responsaveis : []
+  };
+}
+
+async function carregarCompleto() {
+  const item = estado.item;
+  if (!item || !item.id) return null;
+
+  try {
+    const dado = await transacaoObter(item.id);
+    if (Array.isArray(dado)) return dado[0] || null;
+    if (!dado || typeof dado !== 'object') return null;
+    return dado.transacao || dado.item || dado.dados || dado;
+  } catch (e) {
+    return null;
+  }
+}
+
+function preencherCampos(fonte) {
+  const item = fonte || {};
+
+  if (campo('tipo')) campo('tipo').value = item.tipo || 'despesa';
+  if (campo('data')) campo('data').value = item.data || hojeISO();
+  if (campo('valor')) campo('valor').value = item.valor ? num(item.valor).toFixed(2) : '';
+  if (campo('descricao')) campo('descricao').value = item.descricao || '';
+  if (campo('status')) campo('status').value = item.status || 'previsto';
+  if (campo('banco')) campo('banco').value = item.banco && item.banco.id ? String(item.banco.id) : '';
+  if (campo('categoria')) campo('categoria').value = item.categoria || '';
+
+  sincronizarSubcategorias(item.subcategoria || '');
+  sincronizarTipo();
+
+  const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
+
+  estado.rateio = estado.pessoas.map((p) => {
+    const achou = divisoes.find((d) => String(d.id) === String(p.id));
+    return {
+      id: p.id,
+      nome: p.nome,
+      avatar: p.avatar,
+      ativo: Boolean(achou),
+      valor: achou ? num(achou.valor) : 0
+    };
+  });
+
+  estado.rateioLigado = divisoes.length > 1;
+
+  if (campo('rateio')) campo('rateio').checked = estado.rateioLigado;
+  pintarRateio();
+}
+
+/* ==== coleta e envio ==== */
+
+function coletar() {
+  const dados = {
+    tipo: campo('tipo') ? campo('tipo').value : 'despesa',
+    data: campo('data') ? campo('data').value : hojeISO(),
+    valor: totalAtual(),
+    descricao: campo('descricao') ? campo('descricao').value.trim() : '',
+    categoria: campo('categoria') && campo('categoria').value ? campo('categoria').value : null,
+    subcategoria: campo('subcategoria') && campo('subcategoria').value ? campo('subcategoria').value : null,
+    banco_id: campo('banco') && campo('banco').value ? Number(campo('banco').value) : null,
+    status: campo('status') ? campo('status').value : 'previsto'
+  };
+
+  if (dados.tipo === 'transferencia') {
+    dados.banco_destino_id = campo('banco_destino') && campo('banco_destino').value
+      ? Number(campo('banco_destino').value)
+      : null;
+  }
+
+  if (estado.rateioLigado) {
+    dados.divisoes = estado.rateio
+      .filter((r) => r.ativo)
+      .map((r) => ({ usuario_id: r.id, valor: num(r.valor) }));
+  }
+
+  return dados;
+}
+
+function validar(dados) {
+  if (!dados.data) return 'Informe a data do lançamento.';
+  if (!(dados.valor > 0)) return 'Informe um valor maior que zero.';
+  if (!dados.descricao) return 'Informe uma descrição para o lançamento.';
+  if (!dados.banco_id) return 'Selecione a conta do lançamento.';
+
+  if (dados.tipo === 'transferencia') {
+    if (!dados.banco_destino_id) return 'Selecione a conta de destino.';
+    if (dados.banco_destino_id === dados.banco_id) return 'A conta de destino deve ser diferente da origem.';
+  }
+
+  if (estado.rateioLigado) {
+    const ativos = estado.rateio.filter((r) => r.ativo);
+    if (!ativos.length) return 'Marque ao menos uma pessoa no rateio.';
+
+    const soma = ativos.reduce((s, r) => s + num(r.valor), 0);
+    if (Math.abs(soma - dados.valor) > 0.01) {
+      return 'As partes do rateio somam ' + brl(soma) + ' e o valor do lançamento é ' + brl(dados.valor) + '.';
+    }
+  }
+
+  return null;
+}
+
+function mostrarErro(msg) {
+  const alvo = el('form-erro');
+  if (!alvo) return;
+  alvo.textContent = msg || '';
+  alvo.hidden = !msg;
+}
+
+function marcarSalvando(ativo) {
+  const botao = el('form-transacao')
+    ? el('form-transacao').querySelector('.form-btn--primario')
+    : null;
+
+  if (!botao) return;
+  botao.disabled = ativo;
+  botao.textContent = ativo ? 'Salvando…' : 'Salvar';
+}
+
+async function enviar(ev) {
+  if (ev) ev.preventDefault();
+  if (estado.salvando) return;
+
+  const dados = coletar();
+  const problema = validar(dados);
+
+  if (problema) {
+    mostrarErro(problema);
+    return;
+  }
+
+  mostrarErro('');
+  estado.salvando = true;
+  marcarSalvando(true);
+
+  const id = estado.item && estado.item.id ? estado.item.id : null;
+  const aoSalvar = estado.onSalvo;
+
+  try {
+    await transacaoSalvar(id, dados);
+    fecharFormulario();
+    if (aoSalvar) await aoSalvar();
+  } catch (e) {
+    mostrarErro(e && e.message ? e.message : String(e));
+  } finally {
+    estado.salvando = false;
+    marcarSalvando(false);
+  }
+}
+
+/* ==== abertura e fechamento ==== */
+
+export function fecharFormulario() {
+  const raiz = el('form-transacao');
+  if (!raiz) return;
+
+  raiz.hidden = true;
+  document.body.classList.remove('sem-rolagem');
+
+  estado.item = null;
+  estado.onSalvo = null;
+  estado.rateioLigado = false;
+  estado.rateio = [];
+  estado.salvando = false;
+
+  mostrarErro('');
+  marcarSalvando(false);
+}
+
+export async function abrirFormulario(opcoes) {
+  const opt = opcoes || {};
+
+  montar();
+
+  estado.item = opt.item || null;
+  estado.onSalvo = typeof opt.onSalvo === 'function' ? opt.onSalvo : null;
+  estado.salvando = false;
+
+  const raiz = el('form-transacao');
+  raiz.hidden = false;
+  document.body.classList.add('sem-rolagem');
+
+  const titulo = el('form-titulo');
+  if (titulo) titulo.textContent = estado.item ? 'Editar lançamento' : 'Novo lançamento';
+
+  mostrarErro('');
+  ligar();
+
+  await carregarApoio();
+
+  const completo = estado.item ? await carregarCompleto() : null;
+  preencherCampos(mesclar(estado.item, completo));
+
+  const foco = campo('valor');
+  if (foco) setTimeout(() => foco.focus(), 40);
+}
+
+/* ==== eventos ==== */
+
+let ligado = false;
+
+function ligar() {
+  if (ligado) return;
+
+  const raiz = el('form-transacao');
+  if (!raiz) return;
+
+  const form = raiz.querySelector('form');
+  if (!form) return;
+
+  ligado = true;
+
+  raiz.addEventListener('click', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+    if (alvo.closest('[data-fechar]')) {
+      ev.preventDefault();
+      fecharFormulario();
+    }
+  });
+
+  form.addEventListener('submit', enviar);
+
+  form.addEventListener('change', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.name === 'tipo') { sincronizarTipo(); return; }
+    if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
+
+    if (alvo.name === 'rateio') {
+      estado.rateioLigado = alvo.checked;
+      if (estado.rateioLigado) distribuir();
+      else pintarRateio();
+      return;
+    }
+
+    if (alvo.name === 'valor') {
+      if (estado.rateioLigado) distribuir();
+      else resumoRateio();
+      return;
+    }
+
+    const idRateio = alvo.getAttribute('data-rateio-id');
+    if (idRateio) {
+      const reg = estado.rateio.find((r) => r.id === idRateio);
+      if (reg) {
+        reg.ativo = alvo.checked;
+        distribuir();
+      }
+    }
+  });
+
+  form.addEventListener('input', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.name === 'valor') {
+      if (estado.rateioLigado) distribuir();
+      else resumoRateio();
+      return;
+    }
+
+    const idRateio = alvo.getAttribute('data-rateio-valor');
+    if (idRateio) {
+      const reg = estado.rateio.find((r) => r.id === idRateio);
+      if (reg) {
+        reg.valor = num(alvo.value);
+        resumoRateio();
+      }
+    }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    const aberto = el('form-transacao');
+    if (ev.key === 'Escape' && aberto && !aberto.hidden) fecharFormulario();
+  });
+}
