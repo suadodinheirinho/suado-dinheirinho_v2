@@ -123,5 +123,58 @@ export async function transferenciasListar(inicio, fim, bancoId = null) {
   return { transferencias: extrairLista(dado).map(paraTransferencia) };
 }
 
+// Tenta as RPCs de membros/usuários da casa. Se nenhuma existir, devolve null
+// e o frontend cai no usuário da sessão.
+export async function pessoasListar() {
+  const tentativas = [
+    ['app_membros_listar', {}],
+    ['web_membros_listar', {}],
+    ['app_usuarios_listar', {}],
+    ['web_usuarios_listar', {}],
+    ['app_pessoas_listar', {}],
+    ['app_casa_membros', {}]
+  ];
+
+  for (let i = 0; i < tentativas.length; i += 1) {
+    try {
+      return await chamar(tentativas[i][0], tentativas[i][1]);
+    } catch (e) {
+      if (!rpcAusente(e && e.message)) throw e;
+    }
+  }
+
+  return null;
+}
+
+function paraPessoa(u) {
+  const m = u && u.user_metadata ? u.user_metadata : {};
+  const email = u && u.email ? u.email : '';
+  const nome = m.full_name || m.name || m.nome || m.display_name ||
+    (email ? email.split('@')[0] : '');
+  const avatar = m.avatar_url || m.picture || m.avatar || m.foto || '';
+
+  return { id: u && u.id ? u.id : '', email, nome, avatar };
+}
+
+// Usuário logado: traz o avatar do Google quando o login foi por OAuth.
+export async function usuarioAtual() {
+  try {
+    const { data } = await sb.auth.getSession();
+    const sessao = data && data.session ? data.session.user : null;
+    if (sessao) return paraPessoa(sessao);
+  } catch (e) {
+    /* segue para getUser */
+  }
+
+  try {
+    const { data } = await sb.auth.getUser();
+    if (data && data.user) return paraPessoa(data.user);
+  } catch (e) {
+    /* sem sessão */
+  }
+
+  return null;
+}
+
 export const casaNome = () => chamar('app_casa_nome');
 export const atualizarCasaNome = (nome) => chamar('app_atualizar_casa_nome', { p_nome: nome });

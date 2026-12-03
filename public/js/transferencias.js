@@ -2,7 +2,13 @@
 // Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
 // Sem agrupamento por data. Mantém o nome do módulo e das exportações
 // para não quebrar o import de resumo.js.
-import { transacoesListar, transacaoAlternarStatus, transacaoExcluir } from './dados.js';
+import {
+  transacoesListar,
+  transacaoAlternarStatus,
+  transacaoExcluir,
+  pessoasListar,
+  usuarioAtual
+} from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 
 /* ==== utilidades ==== */
@@ -148,6 +154,42 @@ function bancoLado(t, chaves) {
   };
 }
 
+function pessoaLado(t) {
+  const bruto = campo(t, ['responsavel', 'usuario', 'membro', 'pessoa'], null);
+
+  let id = '';
+  let nome = '';
+  let avatar = '';
+
+  if (bruto && typeof bruto === 'object') {
+    id = String(pegar(bruto, ['id', 'usuario_id', 'uuid', 'membro_id'], '') || '');
+    nome = String(pegar(bruto, ['nome', 'nome_completo', 'full_name', 'name', 'display_name', 'email'], '') || '');
+    avatar = String(pegar(bruto, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem'], '') || '');
+  } else if (bruto) {
+    nome = String(bruto);
+  }
+
+  if (!id) {
+    id = String(campo(t, ['responsavel_id', 'usuario_id', 'membro_id', 'user_id'], '') || '');
+  }
+
+  if (!nome) {
+    nome = String(campo(t, [
+      'responsavel_nome', 'usuario_nome', 'membro_nome',
+      'nome_responsavel', 'responsavel_email', 'usuario_email'
+    ], '') || '');
+  }
+
+  if (!avatar) {
+    avatar = String(campo(t, [
+      'responsavel_avatar', 'usuario_avatar', 'avatar_url',
+      'responsavel_foto', 'foto_url', 'usuario_foto'
+    ], '') || '');
+  }
+
+  return { id, nome, avatar };
+}
+
 const CHAVES_BANCO = {
   nome: ['banco_nome', 'banco', 'conta_nome', 'conta', 'banco_origem_nome'],
   id: ['banco_id', 'conta_id', 'banco_origem_id'],
@@ -164,8 +206,64 @@ const CHAVES_DESTINO = {
   cor: ['banco_destino_cor', 'destino_cor']
 };
 
-function normalizar(dado) {
-  return lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
+function mapaPessoas(dado) {
+  const mapa = new Map();
+
+  lista(dado, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((p) => {
+      const id = String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || '');
+      if (!id) return;
+
+      const nome = String(pegar(p, [
+        'nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido', 'email'
+      ], '') || '');
+
+      const avatar = String(pegar(p, [
+        'avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem', 'url_foto'
+      ], '') || '');
+
+      mapa.set(id, { nome, avatar });
+    });
+
+  return mapa;
+}
+
+function resolverResponsavel(t, mapa, eu) {
+  const r = t.responsavel;
+  const chave = String(r.id || '');
+
+  const daBase = chave ? mapa.get(chave) : null;
+  if (daBase) {
+    if (!r.nome && daBase.nome) r.nome = daBase.nome;
+    if (!r.avatar && daBase.avatar) r.avatar = daBase.avatar;
+  }
+
+  const ehEu = Boolean(eu) && (
+    (chave && (chave === String(eu.id || '') || chave === String(eu.email || ''))) ||
+    (!chave && !r.nome)
+  );
+
+  if (ehEu) {
+    if (!r.nome && eu.nome) r.nome = eu.nome;
+    if (!r.avatar && eu.avatar) r.avatar = eu.avatar;
+  }
+
+  if (!r.nome && mapa.size === 1) {
+    const unico = Array.from(mapa.values())[0];
+    if (unico.nome) r.nome = unico.nome;
+    if (!r.avatar && unico.avatar) r.avatar = unico.avatar;
+  }
+
+  if (!r.avatar && eu && eu.avatar && r.nome && eu.nome &&
+      r.nome.trim().toLowerCase() === eu.nome.trim().toLowerCase()) {
+    r.avatar = eu.avatar;
+  }
+}
+
+function normalizar(dado, pessoas, eu) {
+  const mapa = mapaPessoas(pessoas);
+
+  const itens = lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
     .map((t) => {
       const tipo = tipoDe(campo(t, ['tipo', 'natureza', 'tipo_transacao'], 'despesa'));
 
@@ -180,15 +278,14 @@ function normalizar(dado) {
         subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
         banco: bancoLado(t, CHAVES_BANCO),
         destino: bancoLado(t, CHAVES_DESTINO),
-        responsavel: {
-          id: String(campo(t, ['responsavel_id', 'usuario_id', 'membro_id'], '') || ''),
-          nome: String(campo(t, ['responsavel_nome', 'usuario_nome', 'membro_nome', 'responsavel'], '') || ''),
-          avatar: String(campo(t, ['responsavel_avatar', 'usuario_avatar', 'avatar_url'], '') || '')
-        }
+        responsavel: pessoaLado(t)
       };
     })
-    .filter((t) => t.id)
-    .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+    .filter((t) => t.id);
+
+  itens.forEach((t) => resolverResponsavel(t, mapa, eu));
+
+  return itens.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 }
 
 /* ==== status ==== */
@@ -231,11 +328,12 @@ function avatarBancoHtml(l) {
 
 function avatarPessoaHtml(r) {
   const letra = iniciaisDe(r.nome) || '👤';
+  const titulo = r.nome ? ' title="' + esc(r.nome) + '"' : '';
   const img = r.avatar
     ? '<img class="conta-avatar__img" src="' + esc(r.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
     : '';
 
-  return '<span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">' +
+  return '<span class="conta-avatar conta-avatar--pessoa"' + titulo + ' aria-hidden="true">' +
     '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
 }
 
@@ -608,6 +706,16 @@ function detalheHtml(t) {
             '<span class="conta-nome">' + esc(t.destino.nome) + '</span>'
           : ''}
       </div>
+    </div>
+
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Responsável</span>
+      </div>
+      <div class="conta-linha">
+        ${avatarPessoaHtml(t.responsavel)}
+        <span class="conta-nome">${esc(t.responsavel.nome || '—')}</span>
+      </div>
     </div>`;
 }
 
@@ -804,15 +912,19 @@ export async function renderTransferencias(ctx) {
   pintarTabela();
 
   try {
-    const dado = await transacoesListar(ctx.inicio, ctx.fim, {
-      banco: ctx.bancoId,
-      limit: estado.limite,
-      offset: 0
-    });
+    const [dado, pessoas, eu] = await Promise.all([
+      transacoesListar(ctx.inicio, ctx.fim, {
+        banco: ctx.bancoId,
+        limit: estado.limite,
+        offset: 0
+      }),
+      pessoasListar().catch(() => null),
+      usuarioAtual().catch(() => null)
+    ]);
 
     if (estado.ctx !== ctx) return;
 
-    estado.itens = normalizar(dado);
+    estado.itens = normalizar(dado, pessoas, eu);
     estado.erro = null;
     estado.erroCodigo = null;
   } catch (e) {
