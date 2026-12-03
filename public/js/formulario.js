@@ -13,8 +13,6 @@ import {
 import {
   arvoreCategorias,
   subcategoriasDe,
-  rotuloCategoria,
-  iconeCategoria,
   caminhoLogo
 } from './presets.js';
 
@@ -92,10 +90,19 @@ function campo(nome) {
   return f ? f.elements.namedItem(nome) : null;
 }
 
-/* ==== montagem ==== */
+/* ==== categorias por tipo ==== */
 
-function opcoesCategoria() {
+const GRUPO_POR_TIPO = { receita: 'receitas', despesa: 'despesas' };
+
+function gruposDoTipo(tipo) {
   const grupos = arvoreCategorias();
+  const alvo = GRUPO_POR_TIPO[tipo] || '';
+  if (!alvo) return [];
+  return grupos.filter((g) => g.chave === alvo);
+}
+
+function opcoesCategoria(tipo) {
+  const grupos = gruposDoTipo(tipo);
 
   const blocos = grupos.map((g) => {
     const itens = g.categorias.map((c) =>
@@ -108,6 +115,13 @@ function opcoesCategoria() {
 
   return ['<option value="">Sem categoria</option>'].concat(blocos).join('');
 }
+
+function categoriaExiste(tipo, chave) {
+  if (!chave) return false;
+  return gruposDoTipo(tipo).some((g) => g.categorias.some((c) => c.chave === chave));
+}
+
+/* ==== montagem ==== */
 
 function montar() {
   if (el('form-transacao')) return;
@@ -160,7 +174,7 @@ function montar() {
 
             <label class="campo">
               <span class="campo__rotulo">Categoria</span>
-              <select name="categoria">${opcoesCategoria()}</select>
+              <select name="categoria"></select>
             </label>
 
             <label class="campo">
@@ -261,6 +275,18 @@ function pintarBancos() {
 
 /* ==== dependências entre campos ==== */
 
+function sincronizarCategorias(selecionada) {
+  const alvo = campo('categoria');
+  if (!alvo) return;
+
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+  const atual = selecionada === undefined ? alvo.value : selecionada;
+
+  alvo.innerHTML = opcoesCategoria(tipo);
+  alvo.value = categoriaExiste(tipo, atual) ? atual : '';
+  alvo.disabled = tipo === 'transferencia' || !gruposDoTipo(tipo).length;
+}
+
 function sincronizarSubcategorias(selecionada) {
   const alvo = campo('subcategoria');
   if (!alvo) return;
@@ -278,10 +304,29 @@ function sincronizarSubcategorias(selecionada) {
   alvo.disabled = !subs.length;
 }
 
+function sincronizarStatus() {
+  const alvo = campo('status');
+  if (!alvo) return;
+
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+
+  if (tipo === 'transferencia') {
+    alvo.value = 'realizado';
+    alvo.disabled = true;
+    return;
+  }
+
+  alvo.disabled = false;
+  if (!alvo.value) alvo.value = 'previsto';
+}
+
 function sincronizarTipo() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
-  const bloco = el('form-transacao') ? el('form-transacao').querySelector('[data-destino]') : null;
+  const raiz = el('form-transacao');
+  const bloco = raiz ? raiz.querySelector('[data-destino]') : null;
+
   if (bloco) bloco.hidden = tipo !== 'transferencia';
+  sincronizarStatus();
 }
 
 /* ==== rateio ==== */
@@ -416,17 +461,23 @@ async function carregarCompleto() {
 
 function preencherCampos(fonte) {
   const item = fonte || {};
+  const tipo = item.tipo || 'despesa';
 
-  if (campo('tipo')) campo('tipo').value = item.tipo || 'despesa';
+  if (campo('tipo')) campo('tipo').value = tipo;
   if (campo('data')) campo('data').value = item.data || hojeISO();
   if (campo('valor')) campo('valor').value = item.valor ? num(item.valor).toFixed(2) : '';
   if (campo('descricao')) campo('descricao').value = item.descricao || '';
-  if (campo('status')) campo('status').value = item.status || 'previsto';
   if (campo('banco')) campo('banco').value = item.banco && item.banco.id ? String(item.banco.id) : '';
-  if (campo('categoria')) campo('categoria').value = item.categoria || '';
 
+  sincronizarCategorias(item.categoria || '');
   sincronizarSubcategorias(item.subcategoria || '');
   sincronizarTipo();
+
+  if (campo('status')) {
+    campo('status').value = tipo === 'transferencia'
+      ? 'realizado'
+      : (item.status || 'previsto');
+  }
 
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
 
@@ -450,18 +501,25 @@ function preencherCampos(fonte) {
 /* ==== coleta e envio ==== */
 
 function coletar() {
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+  const transferencia = tipo === 'transferencia';
+
   const dados = {
-    tipo: campo('tipo') ? campo('tipo').value : 'despesa',
+    tipo,
     data: campo('data') ? campo('data').value : hojeISO(),
     valor: totalAtual(),
     descricao: campo('descricao') ? campo('descricao').value.trim() : '',
-    categoria: campo('categoria') && campo('categoria').value ? campo('categoria').value : null,
-    subcategoria: campo('subcategoria') && campo('subcategoria').value ? campo('subcategoria').value : null,
+    categoria: !transferencia && campo('categoria') && campo('categoria').value
+      ? campo('categoria').value
+      : null,
+    subcategoria: !transferencia && campo('subcategoria') && campo('subcategoria').value
+      ? campo('subcategoria').value
+      : null,
     banco_id: campo('banco') && campo('banco').value ? Number(campo('banco').value) : null,
-    status: campo('status') ? campo('status').value : 'previsto'
+    status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto')
   };
 
-  if (dados.tipo === 'transferencia') {
+  if (transferencia) {
     dados.banco_destino_id = campo('banco_destino') && campo('banco_destino').value
       ? Number(campo('banco_destino').value)
       : null;
@@ -625,7 +683,13 @@ function ligar() {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.name === 'tipo') { sincronizarTipo(); return; }
+    if (alvo.name === 'tipo') {
+      sincronizarCategorias('');
+      sincronizarSubcategorias('');
+      sincronizarTipo();
+      return;
+    }
+
     if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
 
     if (alvo.name === 'rateio') {
