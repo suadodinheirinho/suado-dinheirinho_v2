@@ -132,7 +132,7 @@ function montar() {
       <div class="dia-modal__fundo" data-fechar></div>
       <div class="dia-modal__painel dia-modal__painel--form" role="dialog" aria-modal="true" aria-labelledby="form-titulo">
         <header class="dia-modal__cabeca">
-          <div>
+          <div class="dia-modal__cabeca-texto">
             <p class="eyebrow">Lançamento</p>
             <h3 class="dia-modal__titulo" id="form-titulo">Novo lançamento</h3>
           </div>
@@ -183,7 +183,7 @@ function montar() {
               <select name="subcategoria"><option value="">Sem subcategoria</option></select>
             </label>
 
-            <label class="campo">
+            <label class="campo campo--largo">
               <span class="campo__rotulo">Conta</span>
               <select name="banco"><option value="">Selecione a conta</option></select>
             </label>
@@ -237,7 +237,7 @@ function criarDestino() {
   if (existente) return existente;
 
   const bloco = document.createElement('label');
-  bloco.className = 'campo';
+  bloco.className = 'campo campo--largo';
   bloco.setAttribute('data-destino', '');
   bloco.innerHTML =
     '<span class="campo__rotulo">Conta de destino</span>' +
@@ -364,6 +364,10 @@ function totalAtual() {
 
 function ativosRateio() {
   return estado.rateio.filter((r) => r.ativo);
+}
+
+function meuId() {
+  return estado.eu && estado.eu.id ? String(estado.eu.id) : '';
 }
 
 function distribuirIgual() {
@@ -594,8 +598,8 @@ function preencherCampos(fonte) {
   });
 
   if (!divisoes.length && estado.rateio.length) {
-    const meuId = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
-    let alvo = estado.rateio.find((r) => r.id === meuId);
+    const eu = meuId();
+    let alvo = estado.rateio.find((r) => r.id === eu);
 
     if (!alvo && estado.rateio.length === 1) alvo = estado.rateio[0];
 

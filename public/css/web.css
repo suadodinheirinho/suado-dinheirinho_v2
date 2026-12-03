@@ -2460,8 +2460,45 @@ button.lanc-novo:active { transform: translateY(1px); }
 }
 
 .dia-modal__painel--form .dia-modal__cabeca {
+  position: relative;
   flex: 0 0 auto;
-  padding-bottom: 10px;
+  display: block;
+  padding: 0 44px 12px 0;
+}
+
+.dia-modal__painel--form .dia-modal__cabeca-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dia-modal__painel--form .dia-modal__fechar {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.dia-modal__painel--form .dia-modal__fechar:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
 }
 
 .form-transacao {
