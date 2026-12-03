@@ -531,36 +531,115 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 /* ====
 22. Resumo — hero, categorias, tendência, cartões
 ==== */
-.hero{
-  margin-top:18px;padding:20px;
-  background:linear-gradient(160deg,var(--navy) 0%,var(--navy-2) 100%);
-  border-radius:var(--raio-lg);color:#fff;
+/* card de saldo */
+.hero {
+  background: linear-gradient(160deg, #1b2a4a 0%, #16233d 100%);
+  border-radius: 20px;
+  padding: 20px;
+  color: #e8eefc;
 }
-.hero__rotulo{
-  font-size:9px;font-weight:700;letter-spacing:.14em;
-  text-transform:uppercase;color:rgba(255,255,255,.6);
+
+.hero__rotulo {
+  margin: 0 0 6px;
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #8fa3c8;
 }
-.hero__valor{
-  margin-top:6px;font-size:clamp(30px,7vw,42px);font-weight:700;
-  line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums;
+
+.hero__valor {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.1;
+  color: #eaf1ff;
 }
-.hero__valor.negativo{color:#FCA5A5}
-.hero__meta{margin-top:4px;font-size:11.5px;color:rgba(255,255,255,.62)}
-.hero__chips{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
-.hero__chip{
-  padding:10px 12px;background:rgba(255,255,255,.08);
-  border:1px solid rgba(255,255,255,.14);border-radius:var(--raio-sm);
+
+.hero__valor.negativo { color: #ff8f8f; }
+
+.hero__meta {
+  margin: 4px 0 16px;
+  font-size: 12px;
+  color: #8fa3c8;
 }
-.hero__chip span{
-  display:block;font-size:8px;font-weight:700;letter-spacing:.12em;
-  text-transform:uppercase;color:rgba(255,255,255,.55);
+
+.hero__comparativo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
-.hero__chip strong{
-  display:block;margin-top:3px;font-size:15px;font-weight:700;
-  font-variant-numeric:tabular-nums;
+
+.hero__bloco {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .05);
 }
-.hero__chip strong.receita{color:#6EE7A8}
-.hero__chip strong.despesa{color:#FCA5A5}
+
+.hero__bloco-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+
+.hero__bloco-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #9fb2d4;
+}
+
+.hero__bloco-icone { font-size: 12px; line-height: 1; }
+
+.hero__bloco-saldo {
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hero__linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 13px;
+  color: #c9d6ee;
+}
+
+.hero__linha-rotulo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero__linha strong { font-weight: 700; white-space: nowrap; }
+
+.hero__seta { font-size: 12px; line-height: 1; }
+.hero__seta--up { color: #4ade80; }
+.hero__seta--down { color: #f87171; }
+
+.hero__nota {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: #7d90b3;
+}
+
+@media (max-width: 560px) {
+  .hero__comparativo { grid-template-columns: 1fr; }
+}
 .cat-lista{display:grid;gap:14px}
 .cat{display:grid;gap:6px}
 .cat__topo{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
