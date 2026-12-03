@@ -140,3 +140,31 @@ Overrides mobile. Carregar DEPOIS de web.css.
     gap: 8px;
   }
 }
+
+@media (max-width: 560px) {
+  .filtros-barra {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .btn-limpar {
+    width: 100%;
+  }
+
+  .transf-topo {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .transf-card {
+    padding: 14px 12px 4px;
+  }
+
+  .transf-tabela {
+    min-width: 620px;
+  }
+
+  .resumo-painel--unico {
+    grid-template-columns: 1fr;
+  }
+}

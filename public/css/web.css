@@ -1000,3 +1000,248 @@ span#user-avatar {
   flex-direction: column;
   min-width: 0;
 }
+
+/* ---- painel único ---- */
+.resumo-painel--unico {
+  grid-template-columns: minmax(0, 260px);
+}
+
+/* ---- transferências ---- */
+.transf-topo {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.transf-topo__pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.transf-card__cabeca {
+  min-width: 0;
+}
+
+.transf-titulo {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.filtros-barra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px 160px 150px 175px auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 18px;
+}
+
+.busca {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.busca svg {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #94a3b8;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.busca input {
+  width: 100%;
+  height: 42px;
+  padding: 0 14px 0 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.busca input:focus {
+  outline: none;
+  border-color: #94a3b8;
+}
+
+.btn-limpar {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-limpar:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pill--neutro { background: #eef2f7; color: #475569; }
+.pill--ok { background: #dcfce7; color: #15803d; }
+.pill--warn { background: #fef3c7; color: #b45309; }
+.pill--bad { background: #fee2e2; color: #b91c1c; }
+
+.transf-card {
+  background: #fff;
+  border: 1px solid #e8edf3;
+  border-radius: 16px;
+  padding: 16px 18px 6px;
+  margin-bottom: 14px;
+}
+
+.transf-card__topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.transf-card__titulo {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: 0.01em;
+}
+
+.transf-card__meta {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.transf-tabela {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.transf-tabela th {
+  padding: 10px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  text-align: left;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.transf-tabela td {
+  padding: 12px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.transf-tabela tr:last-child td {
+  border-bottom: 0;
+}
+
+.transf-tabela .num {
+  text-align: right;
+}
+
+.transf-valor {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.transf-acao {
+  text-align: right;
+}
+
+.btn-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.btn-mini svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.btn-mini:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.conta-nome {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transf-rota {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.transf-rota__seta {
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.transf-detalhe__texto {
+  margin: 0;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.transf-detalhe__meta {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #64748b;
+}

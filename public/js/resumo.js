@@ -10,6 +10,8 @@ import {
   contasSaldos,
   cartoesUso
 } from './dados.js';
+import { renderTransferencias, fecharDetalhe } from './transferencias.js';
+import { caminhoLogo } from './presets.js';
 
 /* ================= utilidades ================= */
 
@@ -59,33 +61,43 @@ function iniciaisDe(nome) {
 /* ================= categorias ================= */
 
 const CATEGORIAS = {
-  alimentacao: { rotulo: 'Alimentação', icone: '🍽️' },
-  mercado: { rotulo: 'Mercado', icone: '🛒' },
-  restaurantes: { rotulo: 'Restaurantes', icone: '🍴' },
-  transporte: { rotulo: 'Transporte', icone: '🚗' },
+  rendimentos_do_trabalho_assalariado: { rotulo: 'Rendimentos do trabalho assalariado', icone: '💼' },
+  rendimentos_do_trabalho_autonomo_e_prestacao_servicos: { rotulo: 'Trabalho autônomo e serviços', icone: '🛠️' },
+  rendimentos_de_atividade_empresarial: { rotulo: 'Atividade empresarial', icone: '🏢' },
+  receita_de_assinatura_saas_recorrente: { rotulo: 'Assinatura SaaS recorrente', icone: '🔄' },
+  investimentos_financeiros: { rotulo: 'Investimentos financeiros', icone: '📈' },
+  ganhos_de_capital: { rotulo: 'Ganhos de capital', icone: '💰' },
+  locacao: { rotulo: 'Locação', icone: '🏠' },
+  aposentadoria_beneficios_governamentais: { rotulo: 'Aposentadoria e benefícios', icone: '👴' },
+  bolsas_auxilios_subsidios: { rotulo: 'Bolsas, auxílios e subsídios', icone: '🎓' },
+  receitas_eventuais: { rotulo: 'Receitas eventuais', icone: '🎰' },
+  receitas_digitais_e_conteudo: { rotulo: 'Receitas digitais e conteúdo', icone: '📱' },
+  royalties_licencas_franquias: { rotulo: 'Royalties, licenças e franquias', icone: '📜' },
+  receitas_financeiras_ativas: { rotulo: 'Receitas financeiras ativas', icone: '🏦' },
+  outras_receitas: { rotulo: 'Outras receitas', icone: '🟩' },
   moradia: { rotulo: 'Moradia', icone: '🏠' },
-  saude: { rotulo: 'Saúde', icone: '🩺' },
-  educacao: { rotulo: 'Educação', icone: '🎓' },
-  lazer_entretenimento: { rotulo: 'Lazer e entretenimento', icone: '🎬' },
-  compras_e_bens_duraveis: { rotulo: 'Compras e bens duráveis', icone: '🛍️' },
-  utilidades_e_servicos: { rotulo: 'Utilidades e serviços', icone: '💡' },
-  doacoes_contribuicoes: { rotulo: 'Doações e contribuições', icone: '🤝' },
-  outras_despesas: { rotulo: 'Outras despesas', icone: '📦' },
-  assinaturas: { rotulo: 'Assinaturas', icone: '🔁' },
-  vestuario: { rotulo: 'Vestuário', icone: '👕' },
-  viagem: { rotulo: 'Viagem', icone: '✈️' },
-  pets: { rotulo: 'Pets', icone: '🐾' },
-  impostos_taxas: { rotulo: 'Impostos e taxas', icone: '🧾' },
+  utilidades_e_servicos: { rotulo: 'Utilidades e serviços', icone: '🔌' },
+  alimentacao: { rotulo: 'Alimentação', icone: '🍕' },
+  transporte: { rotulo: 'Transporte', icone: '🚗' },
+  saude: { rotulo: 'Saúde', icone: '🏥' },
   seguros: { rotulo: 'Seguros', icone: '🛡️' },
-  investimentos: { rotulo: 'Investimentos', icone: '📈' },
-  manutencao: { rotulo: 'Manutenção', icone: '🔧' },
-  beleza_cuidados: { rotulo: 'Beleza e cuidados', icone: '💅' },
-  presentes: { rotulo: 'Presentes', icone: '🎁' },
-  filhos: { rotulo: 'Filhos', icone: '👶' },
-  salario: { rotulo: 'Salário', icone: '💼' },
-  renda_extra: { rotulo: 'Renda extra', icone: '💰' },
+  educacao: { rotulo: 'Educação', icone: '📚' },
+  familia_e_dependentes: { rotulo: 'Família e dependentes', icone: '👨‍👩‍👧' },
+  lazer_entretenimento: { rotulo: 'Lazer e entretenimento', icone: '🍿' },
+  cuidados_pessoais: { rotulo: 'Cuidados pessoais', icone: '✨' },
+  pets: { rotulo: 'Pets', icone: '🐾' },
+  assinaturas_e_softwares: { rotulo: 'Assinaturas e softwares', icone: '🖥️' },
+  impostos_taxas_e_contribuicoes: { rotulo: 'Impostos, taxas e contribuições', icone: '💸' },
+  servicos_financeiros: { rotulo: 'Serviços financeiros', icone: '💳' },
+  investimentos_e_poupanca: { rotulo: 'Investimentos e poupança', icone: '🐷' },
+  doacoes_contribuicoes: { rotulo: 'Doações e contribuições', icone: '🤝' },
+  manutencao_reparos_servicos_domesticos: { rotulo: 'Manutenção e serviços domésticos', icone: '🔨' },
+  compras_e_bens_duraveis: { rotulo: 'Compras e bens duráveis', icone: '🛍️' },
+  parcelamentos_e_financiamentos: { rotulo: 'Parcelamentos e financiamentos', icone: '📑' },
+  multas_penalidades_e_juros: { rotulo: 'Multas, penalidades e juros', icone: '⚠️' },
+  despesas_trabalho_empresariais: { rotulo: 'Despesas de trabalho', icone: '🏭' },
+  outras_despesas: { rotulo: 'Outras despesas', icone: '🟥' },
   transferencias: { rotulo: 'Transferências', icone: '🔄' },
-  fatura_cartao: { rotulo: 'Fatura do cartão', icone: '💳' },
   sem_categoria: { rotulo: 'Sem categoria', icone: '🏷️' }
 };
 
@@ -373,8 +385,8 @@ function heroHtml(h, p, banco) {
     </div>`;
 }
 
-function painelHtml(itens) {
-  return '<div class="resumo-painel">' + itens.map((i) => `
+function painelHtml(itens, classe) {
+  return '<div class="resumo-painel' + (classe ? ' ' + classe : '') + '">' + itens.map((i) => `
     <div>
       <span class="rotulo">${esc(i.rotulo)}</span>
       <span class="valor ${i.classe || ''}">${i.valor}</span>
@@ -850,7 +862,7 @@ function blocoCartoes(cartoes) {
 }
 
 function contaAvatarHtml(c) {
-  const logo = String(c.logo || '').trim();
+  const logo = caminhoLogo(c.logo);
   const icone = String(c.icone || '').trim();
   const cor = String(c.cor || '').trim();
   const letra = icone || iniciaisDe(c.nome) || '🏦';
@@ -898,8 +910,8 @@ function blocoContas(contas) {
 
 /* ================= rotas ================= */
 
-const ROTAS = ['dashboard', 'faturas', 'transacoes', 'contas', 'orcamentos'];
-const NOMES = { faturas: 'Cartões', transacoes: 'Transações', contas: 'Contas', orcamentos: 'Orçamentos' };
+const ROTAS = ['dashboard', 'faturas', 'transferencias', 'transacoes', 'contas', 'orcamentos'];
+const NOMES = { faturas: 'Cartões', transferencias: 'Transferências', transacoes: 'Transações', contas: 'Contas', orcamentos: 'Orçamentos' };
 
 function rotaAtual() {
   const h = String(window.location.hash || '').replace('#', '').trim();
@@ -925,6 +937,37 @@ function placeholder(rota) {
         <p class="vazio__titulo">Em construção</p>
         <p class="vazio__texto">O Resumo já lê os dados reais da casa. As demais telas entram nos próximos passos.</p>
       </div>
+    </section>`;
+}
+
+async function carregarBancos() {
+  if (estado.bancos.length) return;
+  try {
+    const dado = await contasSaldos();
+    estado.bancos = lista(dado, ['contas', 'itens', 'dados'])
+      .map((c) => ({
+        id: String(pegar(c, ['id', 'conta_id', 'banco_id', 'uuid'], '') || ''),
+        nome: String(pegar(c, ['nome', 'conta', 'banco', 'name', 'descricao'], 'Conta'))
+      }))
+      .filter((b) => b.id);
+  } catch (e) {
+    estado.bancos = [];
+  }
+}
+
+function shellTransferencias(p) {
+  return `
+    <section class="pagina">
+      <p class="eyebrow">Transferências</p>
+      <h1 class="titulo">Transferências</h1>
+      <p class="sub">Movimentações entre contas da casa no período selecionado.</p>
+      <div class="filtros">
+        ${bancoHtml()}
+        <div class="trilho" role="group" aria-label="Período">${trilhoHtml()}</div>
+        ${navegadorHtml(p)}
+        ${livreHtml(p)}
+      </div>
+      <div id="transf-corpo"><p class="carregando">Carregando…</p></div>
     </section>`;
 }
 
@@ -1033,12 +1076,32 @@ export async function renderizar() {
   marcarNav();
 
   const rota = rotaAtual();
-  if (rota !== 'dashboard') {
+
+  if (rota !== 'dashboard' && rota !== 'transferencias') {
     alvo.innerHTML = placeholder(rota);
     return;
   }
 
   const p = periodoAtual();
+
+  if (rota === 'transferencias') {
+    await carregarBancos();
+    if (seq !== renderSeq) return;
+
+    alvo.innerHTML = shellTransferencias(p);
+    ligarControles();
+
+    const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
+
+    await renderTransferencias({
+      inicio: p.inicio,
+      fim: p.fim,
+      bancoId: estado.bancoId,
+      bancoNome: bancoSel ? bancoSel.nome : null,
+      sub: p.sub
+    });
+    return;
+  }
 
   alvo.innerHTML = `
     <section class="pagina">
@@ -1077,9 +1140,6 @@ export async function renderizar() {
   const periodo = per.status === 'fulfilled' ? objeto(per.value) : {};
   const receitas = num(pegar(periodo, ['receitas', 'receita', 'total_receitas', 'entradas', 'total_entradas'], 0));
   const despesas = num(pegar(periodo, ['despesas', 'despesa', 'total_despesas', 'saidas', 'total_saidas'], 0));
-  const saldo = num(pegar(periodo, ['saldo', 'saldo_periodo', 'resultado', 'total_saldo'], receitas - despesas));
-  const faturas = num(pegar(periodo, ['faturas', 'fatura', 'total_faturas', 'faturas_periodo'], 0));
-  const lancamentos = pegar(periodo, ['lancamentos', 'quantidade', 'qtd', 'total_lancamentos', 'transacoes'], null);
 
   const receitasRealizadas = num(pegar(periodo, ['receitas_realizadas', 'receita_realizada', 'receitas_pagas'], 0));
   const receitasPrevistas = num(pegar(periodo, ['receitas_previstas', 'receita_prevista', 'receitas_pendentes'], 0));
@@ -1222,11 +1282,8 @@ export async function renderizar() {
   }
 
   partes.push(painelHtml([
-    { rotulo: 'Faturas', valor: brl(faturas) },
-    { rotulo: 'Lançamentos', valor: lancamentos === null ? '—' : String(lancamentos) },
-    { rotulo: 'Maior gasto', valor: categorias.length ? brl(categorias[0].valor) : brl(0) },
     { rotulo: 'Média por dia', valor: brl(despesasHero / Math.max(1, p.dias)) }
-  ]));
+  ], 'resumo-painel--unico'));
 
   partes.push(blocoCategorias(categorias, totalCategorias));
   partes.push(blocoTendencia(tendencia));
@@ -1238,5 +1295,7 @@ export async function renderizar() {
 window.renderizar = renderizar;
 window.addEventListener('hashchange', () => { renderizar(); });
 window.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && estado.diaAberto) fecharDia();
+  if (ev.key !== 'Escape') return;
+  if (estado.diaAberto) fecharDia();
+  fecharDetalhe();
 });
