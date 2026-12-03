@@ -11,7 +11,7 @@ import {
   cartoesUso
 } from './dados.js';
 import { renderTransferencias, fecharDetalhe } from './transferencias.js';
-import { caminhoLogo } from './presets.js';
+import { caminhoLogo, iconeCategoria, preCarregarPresets } from './presets.js';
 
 /* ================= utilidades ================= */
 
@@ -60,45 +60,45 @@ function iniciaisDe(nome) {
 
 /* ================= categorias ================= */
 
-const CATEGORIAS = {
-  rendimentos_do_trabalho_assalariado: { rotulo: 'Rendimentos do trabalho assalariado', icone: '💼' },
-  rendimentos_do_trabalho_autonomo_e_prestacao_servicos: { rotulo: 'Trabalho autônomo e serviços', icone: '🛠️' },
-  rendimentos_de_atividade_empresarial: { rotulo: 'Atividade empresarial', icone: '🏢' },
-  receita_de_assinatura_saas_recorrente: { rotulo: 'Assinatura SaaS recorrente', icone: '🔄' },
-  investimentos_financeiros: { rotulo: 'Investimentos financeiros', icone: '📈' },
-  ganhos_de_capital: { rotulo: 'Ganhos de capital', icone: '💰' },
-  locacao: { rotulo: 'Locação', icone: '🏠' },
-  aposentadoria_beneficios_governamentais: { rotulo: 'Aposentadoria e benefícios', icone: '👴' },
-  bolsas_auxilios_subsidios: { rotulo: 'Bolsas, auxílios e subsídios', icone: '🎓' },
-  receitas_eventuais: { rotulo: 'Receitas eventuais', icone: '🎰' },
-  receitas_digitais_e_conteudo: { rotulo: 'Receitas digitais e conteúdo', icone: '📱' },
-  royalties_licencas_franquias: { rotulo: 'Royalties, licenças e franquias', icone: '📜' },
-  receitas_financeiras_ativas: { rotulo: 'Receitas financeiras ativas', icone: '🏦' },
-  outras_receitas: { rotulo: 'Outras receitas', icone: '🟩' },
-  moradia: { rotulo: 'Moradia', icone: '🏠' },
-  utilidades_e_servicos: { rotulo: 'Utilidades e serviços', icone: '🔌' },
-  alimentacao: { rotulo: 'Alimentação', icone: '🍕' },
-  transporte: { rotulo: 'Transporte', icone: '🚗' },
-  saude: { rotulo: 'Saúde', icone: '🏥' },
-  seguros: { rotulo: 'Seguros', icone: '🛡️' },
-  educacao: { rotulo: 'Educação', icone: '📚' },
-  familia_e_dependentes: { rotulo: 'Família e dependentes', icone: '👨‍👩‍👧' },
-  lazer_entretenimento: { rotulo: 'Lazer e entretenimento', icone: '🍿' },
-  cuidados_pessoais: { rotulo: 'Cuidados pessoais', icone: '✨' },
-  pets: { rotulo: 'Pets', icone: '🐾' },
-  assinaturas_e_softwares: { rotulo: 'Assinaturas e softwares', icone: '🖥️' },
-  impostos_taxas_e_contribuicoes: { rotulo: 'Impostos, taxas e contribuições', icone: '💸' },
-  servicos_financeiros: { rotulo: 'Serviços financeiros', icone: '💳' },
-  investimentos_e_poupanca: { rotulo: 'Investimentos e poupança', icone: '🐷' },
-  doacoes_contribuicoes: { rotulo: 'Doações e contribuições', icone: '🤝' },
-  manutencao_reparos_servicos_domesticos: { rotulo: 'Manutenção e serviços domésticos', icone: '🔨' },
-  compras_e_bens_duraveis: { rotulo: 'Compras e bens duráveis', icone: '🛍️' },
-  parcelamentos_e_financiamentos: { rotulo: 'Parcelamentos e financiamentos', icone: '📑' },
-  multas_penalidades_e_juros: { rotulo: 'Multas, penalidades e juros', icone: '⚠️' },
-  despesas_trabalho_empresariais: { rotulo: 'Despesas de trabalho', icone: '🏭' },
-  outras_despesas: { rotulo: 'Outras despesas', icone: '🟥' },
-  transferencias: { rotulo: 'Transferências', icone: '🔄' },
-  sem_categoria: { rotulo: 'Sem categoria', icone: '🏷️' }
+const ROTULOS = {
+  rendimentos_do_trabalho_assalariado: 'Rendimentos do trabalho assalariado',
+  rendimentos_do_trabalho_autonomo_e_prestacao_servicos: 'Trabalho autônomo e serviços',
+  rendimentos_de_atividade_empresarial: 'Atividade empresarial',
+  receita_de_assinatura_saas_recorrente: 'Assinatura SaaS recorrente',
+  investimentos_financeiros: 'Investimentos financeiros',
+  ganhos_de_capital: 'Ganhos de capital',
+  locacao: 'Locação',
+  aposentadoria_beneficios_governamentais: 'Aposentadoria e benefícios',
+  bolsas_auxilios_subsidios: 'Bolsas, auxílios e subsídios',
+  receitas_eventuais: 'Receitas eventuais',
+  receitas_digitais_e_conteudo: 'Receitas digitais e conteúdo',
+  royalties_licencas_franquias: 'Royalties, licenças e franquias',
+  receitas_financeiras_ativas: 'Receitas financeiras ativas',
+  outras_receitas: 'Outras receitas',
+  moradia: 'Moradia',
+  utilidades_e_servicos: 'Utilidades e serviços',
+  alimentacao: 'Alimentação',
+  transporte: 'Transporte',
+  saude: 'Saúde',
+  seguros: 'Seguros',
+  educacao: 'Educação',
+  familia_e_dependentes: 'Família e dependentes',
+  lazer_entretenimento: 'Lazer e entretenimento',
+  cuidados_pessoais: 'Cuidados pessoais',
+  pets: 'Pets',
+  assinaturas_e_softwares: 'Assinaturas e softwares',
+  impostos_taxas_e_contribuicoes: 'Impostos, taxas e contribuições',
+  servicos_financeiros: 'Serviços financeiros',
+  investimentos_e_poupanca: 'Investimentos e poupança',
+  doacoes_contribuicoes: 'Doações e contribuições',
+  manutencao_reparos_servicos_domesticos: 'Manutenção e serviços domésticos',
+  compras_e_bens_duraveis: 'Compras e bens duráveis',
+  parcelamentos_e_financiamentos: 'Parcelamentos e financiamentos',
+  multas_penalidades_e_juros: 'Multas, penalidades e juros',
+  despesas_trabalho_empresariais: 'Despesas de trabalho',
+  outras_despesas: 'Outras despesas',
+  transferencias: 'Transferências',
+  sem_categoria: 'Sem categoria'
 };
 
 function normalizarSlug(v) {
@@ -118,17 +118,18 @@ function tituloDeSlug(slug) {
 
 function categoriaInfo(valor) {
   const bruto = String(valor === null || valor === undefined ? '' : valor).trim();
-  if (!bruto) return { nome: 'Sem categoria', icone: '🏷️' };
+  if (!bruto) return { nome: ROTULOS.sem_categoria, icone: iconeCategoria('sem_categoria') };
 
   const chave = normalizarSlug(bruto);
-  const achado = CATEGORIAS[chave];
-  if (achado) return { nome: achado.rotulo, icone: achado.icone };
+  const icone = iconeCategoria(chave);
+
+  if (ROTULOS[chave]) return { nome: ROTULOS[chave], icone };
 
   if (/\s/.test(bruto) || /[A-ZÀ-Ý]/.test(bruto)) {
-    return { nome: bruto, icone: '🏷️' };
+    return { nome: bruto, icone };
   }
 
-  return { nome: tituloDeSlug(chave), icone: '🏷️' };
+  return { nome: tituloDeSlug(chave), icone };
 }
 
 /* ================= datas ================= */
@@ -1069,9 +1070,12 @@ export async function renderizar() {
   const alvo = document.getElementById('view');
   if (!alvo) return;
 
-  pintarAvatarUsuario();
-
   const seq = ++renderSeq;
+
+  await preCarregarPresets();
+  if (seq !== renderSeq) return;
+
+  pintarAvatarUsuario();
 
   marcarNav();
 
