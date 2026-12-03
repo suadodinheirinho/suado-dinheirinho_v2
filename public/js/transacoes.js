@@ -6,8 +6,8 @@ import {
   pessoasListar,
   usuarioAtual,
   divisoesListar,
-  alternarStatusTransacao,
-  excluirTransacao
+  transacaoAlternarStatus,
+  transacaoExcluir
 } from './dados.js';
 import { abrirFormulario, fecharFormulario } from './formulario.js';
 import { caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
@@ -178,11 +178,9 @@ function minhaParte(t) {
   const meuId = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
   if (!meuId) return total;
 
-  const minha = divs
+  return divs
     .filter((d) => String(d.id) === meuId)
     .reduce((s, d) => s + num(d.valor), 0);
-
-  return minha;
 }
 
 /* ==== pedaços ==== */
@@ -239,8 +237,7 @@ function valorHtml(t) {
 
   if (!dividido) return principal;
 
-  return principal +
-    '<span class="celula-meta">total ' + brl(Math.abs(total)) + '</span>';
+  return principal + '<span class="celula-meta">total ' + brl(Math.abs(total)) + '</span>';
 }
 
 function linhaHtml(t) {
@@ -540,7 +537,7 @@ async function alternarStatus(id) {
   pintarLista();
 
   try {
-    await alternarStatusTransacao(id);
+    await transacaoAlternarStatus(id);
     await recarregar();
   } catch (e) {
     estado.erro = e && e.message ? e.message : String(e);
@@ -562,7 +559,7 @@ async function excluir(id) {
   pintarLista();
 
   try {
-    await excluirTransacao(id);
+    await transacaoExcluir(id);
     await recarregar();
   } catch (e) {
     estado.erro = e && e.message ? e.message : String(e);
