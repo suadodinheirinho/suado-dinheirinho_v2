@@ -9,9 +9,10 @@ import {
   contasSaldos
 } from './dados.js';
 import { renderTransferencias, fecharDetalhe } from './transferencias.js';
+import { renderTransacoes, fecharDetalheTransacao } from './transacoes.js';
 import { caminhoLogo, iconeCategoria, rotuloCategoria, preCarregarPresets } from './presets.js';
 
-/* ================= utilidades ================= */
+/* ==== utilidades ==== */
 
 const MOEDA = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl = (v) => MOEDA.format(Number(v) || 0);
@@ -56,7 +57,7 @@ function iniciaisDe(nome) {
   return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
-/* ================= categorias ================= */
+/* ==== categorias ==== */
 
 function categoriaInfo(valor) {
   return {
@@ -65,7 +66,7 @@ function categoriaInfo(valor) {
   };
 }
 
-/* ================= datas ================= */
+/* ==== datas ==== */
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -105,7 +106,7 @@ function inicioSemana(d) {
 }
 
 function diasEntre(a, b) {
-  return Math.round((b - a) / 86400000) + 1;
+  return Math.round((b - a) / 8640000) + 1;
 }
 
 function dataLonga(chave) {
@@ -114,7 +115,7 @@ function dataLonga(chave) {
   return capitalizar(DIAS_LONGOS[d.getDay()]) + ', ' + d.getDate() + ' de ' + MESES[d.getMonth()] + ' de ' + d.getFullYear();
 }
 
-/* ================= período ================= */
+/* ==== período ==== */
 
 const MODOS = [
   { id: 'dia', rotulo: 'Dia' },
@@ -216,7 +217,7 @@ function periodoAtual() {
   };
 }
 
-/* ================= pedaços de interface ================= */
+/* ==== pedaços de interface ==== */
 
 function trilhoHtml() {
   return MODOS.map((m) =>
@@ -331,7 +332,7 @@ function faixaMedia(valor, dias) {
     </div>`;
 }
 
-/* ================= avatar do usuário ================= */
+/* ==== avatar do usuário ==== */
 
 let avatarFeito = false;
 
@@ -393,7 +394,7 @@ async function pintarAvatarUsuario() {
   avatarFeito = true;
 }
 
-/* ================= calendário ================= */
+/* ==== calendário ==== */
 
 function mesesDoPeriodo(inicio, fim) {
   const a = parseISO(inicio);
@@ -533,7 +534,7 @@ function calendarioHtml(p, diario, erro, banco) {
     </div>`;
 }
 
-/* ================= detalhe do dia ================= */
+/* ==== detalhe do dia ==== */
 
 function linhaTransacao(t) {
   const dados = t && t.dados && typeof t.dados === 'object' ? t.dados : {};
@@ -691,7 +692,7 @@ async function abrirDia(chave) {
   }
 }
 
-/* ================= blocos ================= */
+/* ==== blocos ==== */
 
 function blocoCategorias(categorias, total) {
   if (!categorias.length) {
@@ -781,7 +782,7 @@ function blocoContas(contas) {
     </div>`;
 }
 
-/* ================= rotas ================= */
+/* ==== rotas ==== */
 
 const ROTAS = ['dashboard', 'faturas', 'transferencias', 'transacoes', 'contas', 'orcamentos'];
 const NOMES = { faturas: 'Cartões', transferencias: 'Transferências', transacoes: 'Transações', contas: 'Contas', orcamentos: 'Orçamentos' };
@@ -844,7 +845,23 @@ function shellTransferencias(p) {
     </section>`;
 }
 
-/* ================= controles ================= */
+function shellTransacoes(p) {
+  return `
+    <section class="pagina">
+      <p class="eyebrow">Transações</p>
+      <h1 class="titulo">Transações</h1>
+      <p class="sub">Todos os lançamentos da casa no período selecionado.</p>
+      <div class="filtros">
+        ${bancoHtml()}
+        <div class="trilho" role="group" aria-label="Período">${trilhoHtml()}</div>
+        ${navegadorHtml(p)}
+        ${livreHtml(p)}
+      </div>
+      <div id="transacoes-corpo"><p class="carregando">Carregando…</p></div>
+    </section>`;
+}
+
+/* ==== controles ==== */
 /* Delegacao unica no #view: o elemento sobrevive aos innerHTML,
    entao os handlers sao ligados uma vez so e nao acumulam. */
 
@@ -934,7 +951,7 @@ function ligarControles() {
   });
 }
 
-/* ================= render ================= */
+/* ==== render ==== */
 
 let renderSeq = 0;
 
@@ -953,7 +970,7 @@ export async function renderizar() {
 
   const rota = rotaAtual();
 
-  if (rota !== 'dashboard' && rota !== 'transferencias') {
+  if (rota !== 'dashboard' && rota !== 'transferencias' && rota !== 'transacoes') {
     alvo.innerHTML = placeholder(rota);
     return;
   }
@@ -970,6 +987,25 @@ export async function renderizar() {
     const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
 
     await renderTransferencias({
+      inicio: p.inicio,
+      fim: p.fim,
+      bancoId: estado.bancoId,
+      bancoNome: bancoSel ? bancoSel.nome : null,
+      sub: p.sub
+    });
+    return;
+  }
+
+  if (rota === 'transacoes') {
+    await carregarBancos();
+    if (seq !== renderSeq) return;
+
+    alvo.innerHTML = shellTransacoes(p);
+    ligarControles();
+
+    const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
+
+    await renderTransacoes({
       inicio: p.inicio,
       fim: p.fim,
       bancoId: estado.bancoId,
@@ -1148,4 +1184,5 @@ window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
   if (estado.diaAberto) fecharDia();
   fecharDetalhe();
+  fecharDetalheTransacao();
 });

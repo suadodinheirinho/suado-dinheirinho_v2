@@ -1285,3 +1285,66 @@ span#user-avatar {
   color: #0f172a;
   white-space: nowrap;
 }
+
+/* ---- transações: barra de filtros e detalhe ---- */
+.filtros-barra--transacoes {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.filtros-barra--transacoes .busca {
+  grid-column: span 2;
+}
+
+.pill--receita {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.pill--despesa {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.transf-valor--pos {
+  color: #15803d;
+}
+
+.transf-valor--neg {
+  color: #b91c1c;
+}
+
+.transf-tabela--transacoes {
+  min-width: 720px;
+}
+
+.transf-detalhe__grade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.transf-detalhe__campo {
+  padding: 10px 12px;
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-sm);
+}
+
+.transf-detalhe__campo span {
+  display: block;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--texto-4);
+}
+
+.transf-detalhe__campo strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto);
+  overflow-wrap: anywhere;
+}

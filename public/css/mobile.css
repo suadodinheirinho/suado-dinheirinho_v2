@@ -180,3 +180,21 @@ Overrides mobile. Carregar DEPOIS de web.css.
     font-size: 20px;
   }
 }
+
+@media (max-width: 560px) {
+  .filtros-barra--transacoes {
+    grid-template-columns: 1fr;
+  }
+
+  .filtros-barra--transacoes .busca {
+    grid-column: auto;
+  }
+
+  .transf-tabela--transacoes {
+    min-width: 680px;
+  }
+
+  .transf-detalhe__grade {
+    grid-template-columns: 1fr;
+  }
+}
