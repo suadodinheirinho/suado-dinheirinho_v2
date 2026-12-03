@@ -102,7 +102,14 @@ const MODOS = [
   { id: 'livre', rotulo: 'Livre' }
 ];
 
-const estado = { modo: 'mes', deslocamento: 0, livreInicio: null, livreFim: null };
+const estado = {
+  modo: 'mes',
+  deslocamento: 0,
+  livreInicio: null,
+  livreFim: null,
+  bancoId: null,
+  bancos: []
+};
 
 function periodoAtual() {
   const hoje = new Date();
@@ -193,6 +200,22 @@ function trilhoHtml() {
   ).join('');
 }
 
+function bancoHtml() {
+  const opcoes = ['<option value="">Todos os bancos</option>'].concat(
+    estado.bancos.map((b) =>
+      '<option value="' + esc(b.id) + '"' +
+      (estado.bancoId === b.id ? ' selected' : '') + '>' + esc(b.nome) + '</option>')
+  ).join('');
+
+  return `
+    <div class="filtros__linha">
+      <label class="campo campo--inline">
+        <span class="campo__rotulo">Banco</span>
+        <select data-banco>${opcoes}</select>
+      </label>
+    </div>`;
+}
+
 function navegadorHtml(p) {
   const travado = estado.modo === 'livre';
   const podeProximo = !travado && estado.deslocamento < 0;
@@ -236,10 +259,11 @@ function secaoTopo(titulo, direita) {
     (direita ? '<span class="eyebrow">' + direita + '</span>' : '') + '</div>';
 }
 
-function heroHtml(saldo, receitas, despesas, p) {
+function heroHtml(saldo, receitas, despesas, p, banco) {
+  const rotulo = banco ? 'Saldo do período · ' + esc(banco) : 'Saldo do período';
   return `
     <div class="hero">
-      <p class="hero__rotulo">Saldo do período</p>
+      <p class="hero__rotulo">${rotulo}</p>
       <p class="hero__valor${saldo < 0 ? ' negativo' : ''}">${brl(saldo)}</p>
       <p class="hero__meta">${esc(p.sub)}</p>
       <div class="hero__chips">
@@ -279,7 +303,7 @@ function mesesDoPeriodo(inicio, fim) {
   return out;
 }
 
-function calendarioHtml(p, diario, erro) {
+function calendarioHtml(p, diario, erro, banco) {
   const mapa = new Map(diario.map((d) => [d.dia, d]));
   const todos = mesesDoPeriodo(p.inicio, p.fim);
   const meses = todos.slice(0, 6);
@@ -305,17 +329,18 @@ function calendarioHtml(p, diario, erro) {
       const classes = ['cal__dia'];
       if (!dentro) classes.push('fora');
       if (tem) classes.push('ativo');
-      if (tem && reg.saldo > 0) classes.push('pos');
-      if (tem && reg.saldo < 0) classes.push('neg');
+      if (tem && reg.acumulado > 0) classes.push('pos');
+      if (tem && reg.acumulado < 0) classes.push('neg');
       if (chave === hojeIso) classes.push('hoje');
 
       const titulo = tem
-        ? brData(data) + ' · Receitas ' + brl(reg.receitas) +
-          ' · Despesas ' + brl(reg.despesas) + ' · Saldo ' + brl(reg.saldo)
+        ? brData(data) + ' · Saldo acumulado ' + brl(reg.acumulado) +
+          ' · No dia ' + brl(reg.saldoDia) +
+          ' · Receitas ' + brl(reg.receitas) + ' · Despesas ' + brl(reg.despesas)
         : brData(data) + ' · sem movimento';
 
       const valor = tem
-        ? '<span class="cal__saldo">' + (reg.saldo < 0 ? '-' : '') + compacto(Math.abs(reg.saldo)) + '</span>'
+        ? '<span class="cal__saldo">' + (reg.acumulado < 0 ? '-' : '') + compacto(Math.abs(reg.acumulado)) + '</span>'
         : '';
 
       celulas.push(
@@ -337,6 +362,10 @@ function calendarioHtml(p, diario, erro) {
   }).join('');
 
   const comMovimento = diario.filter((d) => d.quantidade > 0).length;
+  const primeiroReg = diario.length ? diario[0] : null;
+  const ultimoReg = diario.length ? diario[diario.length - 1] : null;
+  const abertura = primeiroReg ? primeiroReg.acumulado - primeiroReg.saldoDia : 0;
+  const fechamento = ultimoReg ? ultimoReg.acumulado : abertura;
 
   const nota = todos.length > meses.length
     ? '<p class="cal__nota">Mostrando ' + meses.length + ' de ' + todos.length + ' meses do período.</p>'
@@ -350,18 +379,27 @@ function calendarioHtml(p, diario, erro) {
     ? '<p class="cal__nota">Nenhum movimento neste período.</p>'
     : '';
 
+  const resumo = erro ? '' : `
+    <div class="cal-resumo">
+      <div><span>Abertura</span><strong>${brl(abertura)}</strong></div>
+      <div><span>Fechamento</span><strong>${brl(fechamento)}</strong></div>
+    </div>`;
+
+  const escopo = banco ? ' · ' + esc(banco) : '';
+
   return `
     <div class="cal-topo">
-      <span class="cal-topo__titulo">Saldo por dia</span>
+      <span class="cal-topo__titulo">Saldo acumulado por dia${escopo}</span>
       <span class="cal-topo__meta">${comMovimento} ${comMovimento === 1 ? 'dia com movimento' : 'dias com movimento'}</span>
     </div>
     ${aviso}
+    ${resumo}
     ${blocos}
     ${nota}
     ${vazio}
     <div class="cal__legenda">
-      <span><i style="background:var(--verde)"></i>Saldo positivo</span>
-      <span><i style="background:var(--vermelho)"></i>Saldo negativo</span>
+      <span><i style="background:var(--verde)"></i>Acumulado positivo</span>
+      <span><i style="background:var(--vermelho)"></i>Acumulado negativo</span>
     </div>`;
 }
 
@@ -569,6 +607,13 @@ function ligarControles() {
       renderizar();
     });
   });
+
+  raiz.querySelectorAll('[data-banco]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      estado.bancoId = sel.value || null;
+      renderizar();
+    });
+  });
 }
 
 /* ================= render ================= */
@@ -594,6 +639,7 @@ export async function renderizar() {
       <p class="sub">O que entrou, o que saiu e o que sobrou na casa neste período.</p>
       <div class="resumo-topo">
         <div class="filtros">
+          ${bancoHtml()}
           <div class="trilho" role="group" aria-label="Período">${trilhoHtml()}</div>
           ${navegadorHtml(p)}
           ${livreHtml(p)}
@@ -610,7 +656,7 @@ export async function renderizar() {
     resumoPeriodo(p.inicio, p.fim),
     resumoCategorias(p.inicio, p.fim),
     resumoTendencia(p.inicio, p.fim),
-    resumoDiario(p.inicio, p.fim),
+    resumoDiario(p.inicio, p.fim, estado.bancoId),
     cartoesUso(),
     contasSaldos()
   ]);
@@ -641,14 +687,20 @@ export async function renderizar() {
     }));
 
   const diario = (dia.status === 'fulfilled' ? lista(dia.value, ['dias', 'itens', 'dados']) : [])
-    .map((d) => ({
-      dia: String(pegar(d, ['dia', 'data', 'date'], '')).slice(0, 10),
-      receitas: num(pegar(d, ['receitas', 'receita', 'entradas'], 0)),
-      despesas: num(pegar(d, ['despesas', 'despesa', 'saidas'], 0)),
-      saldo: num(pegar(d, ['saldo', 'resultado'], 0)),
-      quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0))
-    }))
-    .filter((d) => d.dia);
+    .map((d) => {
+      const saldoDia = num(pegar(d, ['saldo_dia', 'saldo', 'resultado', 'liquido'], 0));
+      const acumulado = pegar(d, ['saldo_acumulado', 'acumulado', 'saldo_total'], null);
+      return {
+        dia: String(pegar(d, ['dia', 'data', 'date'], '')).slice(0, 10),
+        receitas: num(pegar(d, ['receitas', 'receita', 'entradas'], 0)),
+        despesas: num(pegar(d, ['despesas', 'despesa', 'saidas'], 0)),
+        saldoDia,
+        acumulado: acumulado === null ? saldoDia : num(acumulado),
+        quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0))
+      };
+    })
+    .filter((d) => d.dia)
+    .sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0));
 
   const erroDiario = dia.status === 'rejected'
     ? (dia.reason && dia.reason.message ? dia.reason.message : String(dia.reason))
@@ -678,16 +730,41 @@ export async function renderizar() {
 
   const contas = (cts.status === 'fulfilled' ? lista(cts.value, ['contas', 'itens', 'dados']) : [])
     .map((c) => ({
-      nome: String(pegar(c, ['nome', 'conta', 'name', 'descricao'], 'Conta')),
-      tipo: String(pegar(c, ['tipo', 'categoria', 'banco'], '') || ''),
+      id: String(pegar(c, ['id', 'conta_id', 'banco_id', 'uuid'], '') || ''),
+      nome: String(pegar(c, ['nome', 'conta', 'banco', 'name', 'descricao'], 'Conta')),
+      tipo: String(pegar(c, ['tipo', 'categoria'], '') || ''),
       saldo: num(pegar(c, ['saldo', 'saldo_atual', 'valor'], 0))
     }));
 
+  if (!estado.bancos.length && contas.length) {
+    estado.bancos = contas.filter((c) => c.id).map((c) => ({ id: c.id, nome: c.nome }));
+    const sel = document.querySelector('[data-banco]');
+    if (sel) {
+      sel.innerHTML = ['<option value="">Todos os bancos</option>']
+        .concat(estado.bancos.map((b) =>
+          '<option value="' + esc(b.id) + '">' + esc(b.nome) + '</option>'))
+        .join('');
+      if (estado.bancoId) sel.value = estado.bancoId;
+    }
+  }
+
+  const bancoSel = estado.bancos.find((b) => b.id === estado.bancoId) || null;
+
+  let receitasHero = receitas;
+  let despesasHero = despesas;
+  let saldoHero = saldo;
+
+  if (bancoSel && dia.status === 'fulfilled') {
+    receitasHero = diario.reduce((s, d) => s + d.receitas, 0);
+    despesasHero = diario.reduce((s, d) => s + d.despesas, 0);
+    saldoHero = receitasHero - despesasHero;
+  }
+
   const heroSlot = document.getElementById('hero-slot');
-  if (heroSlot) heroSlot.innerHTML = heroHtml(saldo, receitas, despesas, p);
+  if (heroSlot) heroSlot.innerHTML = heroHtml(saldoHero, receitasHero, despesasHero, p, bancoSel ? bancoSel.nome : null);
 
   const calSlot = document.getElementById('calendario');
-  if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario);
+  if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario, bancoSel ? bancoSel.nome : null);
 
   const corpo = document.getElementById('resumo-corpo');
   if (!corpo) return;
@@ -703,7 +780,7 @@ export async function renderizar() {
     { rotulo: 'Faturas', valor: brl(faturas) },
     { rotulo: 'Lançamentos', valor: lancamentos === null ? '—' : String(lancamentos) },
     { rotulo: 'Maior gasto', valor: categorias.length ? brl(categorias[0].valor) : brl(0) },
-    { rotulo: 'Média por dia', valor: brl(despesas / Math.max(1, p.dias)) }
+    { rotulo: 'Média por dia', valor: brl(despesasHero / Math.max(1, p.dias)) }
   ]));
 
   partes.push(blocoCategorias(categorias, totalCategorias));
