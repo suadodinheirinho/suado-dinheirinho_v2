@@ -13,8 +13,36 @@ const EXTRAS_CATEGORIA = {
   sem_categoria: '🏷️'
 };
 
+// Acentuação das palavras que aparecem nas chaves do categorias.json.
+// A lista de categorias continua vindo do JSON; aqui só se corrige a grafia.
+const ACENTOS = {
+  assalariado: 'assalariado',
+  autonomo: 'autônomo',
+  prestacao: 'prestação',
+  servicos: 'serviços',
+  locacao: 'locação',
+  beneficios: 'benefícios',
+  auxilios: 'auxílios',
+  subsidios: 'subsídios',
+  conteudo: 'conteúdo',
+  licencas: 'licenças',
+  alimentacao: 'alimentação',
+  saude: 'saúde',
+  educacao: 'educação',
+  familia: 'família',
+  contribuicoes: 'contribuições',
+  poupanca: 'poupança',
+  doacoes: 'doações',
+  manutencao: 'manutenção',
+  domesticos: 'domésticos',
+  duraveis: 'duráveis',
+  transferencias: 'transferências',
+  saas: 'SaaS'
+};
+
 let mapaBancos = null;
 let mapaCategorias = null;
+let mapaRotulos = null;
 let carregando = null;
 
 function normalizarSlug(v) {
@@ -24,6 +52,17 @@ function normalizarSlug(v) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
+}
+
+function rotuloDeSlug(slug) {
+  return String(slug || '')
+    .split('_')
+    .filter(Boolean)
+    .map((p) => {
+      const palavra = ACENTOS[p] || p;
+      return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+    })
+    .join(' ');
 }
 
 async function baixar(url) {
@@ -52,19 +91,23 @@ function indexarBancos(dado) {
 }
 
 function indexarCategorias(dado) {
-  const mapa = new Map();
+  const icones = new Map();
+  const rotulos = new Map();
 
   Object.keys(EXTRAS_CATEGORIA).forEach((chave) => {
-    mapa.set(chave, EXTRAS_CATEGORIA[chave]);
+    icones.set(chave, EXTRAS_CATEGORIA[chave]);
+    rotulos.set(chave, rotuloDeSlug(chave));
   });
 
-  if (!dado || typeof dado !== 'object') return mapa;
+  if (!dado || typeof dado !== 'object') return { icones, rotulos };
 
   Object.keys(dado).forEach((grupo) => {
     const bloco = dado[grupo];
     if (!bloco || typeof bloco !== 'object') return;
 
-    if (bloco.icon) mapa.set(normalizarSlug(grupo), String(bloco.icon));
+    const chaveGrupo = normalizarSlug(grupo);
+    if (bloco.icon) icones.set(chaveGrupo, String(bloco.icon));
+    rotulos.set(chaveGrupo, rotuloDeSlug(chaveGrupo));
 
     const cats = bloco.categorias;
     if (!cats || typeof cats !== 'object') return;
@@ -72,11 +115,14 @@ function indexarCategorias(dado) {
     Object.keys(cats).forEach((chave) => {
       const c = cats[chave];
       if (!c || typeof c !== 'object') return;
-      if (c.icon) mapa.set(normalizarSlug(chave), String(c.icon));
+
+      const slug = normalizarSlug(chave);
+      if (c.icon) icones.set(slug, String(c.icon));
+      rotulos.set(slug, rotuloDeSlug(slug));
     });
   });
 
-  return mapa;
+  return { icones, rotulos };
 }
 
 export function preCarregarPresets() {
@@ -85,7 +131,14 @@ export function preCarregarPresets() {
   carregando = Promise.allSettled([baixar(URL_BANCOS), baixar(URL_CATEGORIAS)])
     .then(([b, c]) => {
       mapaBancos = b.status === 'fulfilled' ? indexarBancos(b.value) : new Map();
-      mapaCategorias = c.status === 'fulfilled' ? indexarCategorias(c.value) : indexarCategorias(null);
+
+      const cats = c.status === 'fulfilled'
+        ? indexarCategorias(c.value)
+        : indexarCategorias(null);
+
+      mapaCategorias = cats.icones;
+      mapaRotulos = cats.rotulos;
+
       return { bancos: mapaBancos.size, categorias: mapaCategorias.size };
     });
 
@@ -104,6 +157,18 @@ export function iconeCategoria(valor) {
   if (!chave) return EXTRAS_CATEGORIA.sem_categoria;
   if (!mapaCategorias) return EXTRAS_CATEGORIA.sem_categoria;
   return mapaCategorias.get(chave) || EXTRAS_CATEGORIA.sem_categoria;
+}
+
+export function rotuloCategoria(valor) {
+  const bruto = String(valor === null || valor === undefined ? '' : valor).trim();
+  if (!bruto) return rotuloDeSlug('sem_categoria');
+
+  const chave = normalizarSlug(bruto);
+  if (mapaRotulos && mapaRotulos.has(chave)) return mapaRotulos.get(chave);
+
+  if (/\s/.test(bruto) || /[A-ZÀ-Ý]/.test(bruto)) return bruto;
+
+  return rotuloDeSlug(chave);
 }
 
 export function caminhoLogo(valor) {

@@ -1,7 +1,7 @@
 // public/js/transferencias.js
 // Lista de transferências entre contas. Consome app_transferencias_listar via dados.js.
 import { transferenciasListar } from './dados.js';
-import { bancoPreset, caminhoLogo, iconeCategoria } from './presets.js';
+import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 
 /* ================= utilidades ================= */
 
@@ -167,9 +167,9 @@ function ladoHtml(l) {
 }
 
 function linhaHtml(t) {
-  const icone = t.categoria ? iconeCategoria(t.categoria) : '';
-  const meta = t.categoria
-    ? '<span class="celula-meta">' + esc(icone + ' ' + t.categoria) + '</span>'
+  const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
+  const meta = rotulo
+    ? '<span class="celula-meta">' + esc(iconeCategoria(t.categoria) + ' ' + rotulo) + '</span>'
     : '';
 
   return `
@@ -277,7 +277,7 @@ function filtrar() {
 
     const texto = [
       t.descricao,
-      t.categoria,
+      rotuloCategoria(t.categoria),
       t.origem.nome,
       t.destino.nome,
       brl(t.valor),
@@ -400,7 +400,7 @@ function pintarLista() {
 /* ================= detalhe ================= */
 
 function detalheHtml(t) {
-  const icone = t.categoria ? iconeCategoria(t.categoria) : '';
+  const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
 
   return `
     <div class="dia-kpis">
@@ -420,7 +420,7 @@ function detalheHtml(t) {
         <span class="dia-secao__titulo">Descrição</span>
       </div>
       <p class="transf-detalhe__texto">${esc(t.descricao || 'Sem descrição')}</p>
-      ${t.categoria ? '<p class="transf-detalhe__meta">' + esc(icone + ' ' + t.categoria) + '</p>' : ''}
+      ${rotulo ? '<p class="transf-detalhe__meta">' + esc(iconeCategoria(t.categoria) + ' ' + rotulo) + '</p>' : ''}
     </div>`;
 }
 

@@ -168,3 +168,15 @@ Overrides mobile. Carregar DEPOIS de web.css.
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 560px) {
+  .kpi-faixa {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .kpi-faixa__valor {
+    font-size: 20px;
+  }
+}

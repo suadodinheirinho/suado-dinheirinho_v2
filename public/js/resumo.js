@@ -4,14 +4,12 @@ import { sb } from './supabase.js';
 import {
   resumoPeriodo,
   resumoCategorias,
-  resumoTendencia,
   resumoDiario,
   resumoDiaDetalhe,
-  contasSaldos,
-  cartoesUso
+  contasSaldos
 } from './dados.js';
 import { renderTransferencias, fecharDetalhe } from './transferencias.js';
-import { caminhoLogo, iconeCategoria, preCarregarPresets } from './presets.js';
+import { caminhoLogo, iconeCategoria, rotuloCategoria, preCarregarPresets } from './presets.js';
 
 /* ================= utilidades ================= */
 
@@ -60,76 +58,11 @@ function iniciaisDe(nome) {
 
 /* ================= categorias ================= */
 
-const ROTULOS = {
-  rendimentos_do_trabalho_assalariado: 'Rendimentos do trabalho assalariado',
-  rendimentos_do_trabalho_autonomo_e_prestacao_servicos: 'Trabalho autônomo e serviços',
-  rendimentos_de_atividade_empresarial: 'Atividade empresarial',
-  receita_de_assinatura_saas_recorrente: 'Assinatura SaaS recorrente',
-  investimentos_financeiros: 'Investimentos financeiros',
-  ganhos_de_capital: 'Ganhos de capital',
-  locacao: 'Locação',
-  aposentadoria_beneficios_governamentais: 'Aposentadoria e benefícios',
-  bolsas_auxilios_subsidios: 'Bolsas, auxílios e subsídios',
-  receitas_eventuais: 'Receitas eventuais',
-  receitas_digitais_e_conteudo: 'Receitas digitais e conteúdo',
-  royalties_licencas_franquias: 'Royalties, licenças e franquias',
-  receitas_financeiras_ativas: 'Receitas financeiras ativas',
-  outras_receitas: 'Outras receitas',
-  moradia: 'Moradia',
-  utilidades_e_servicos: 'Utilidades e serviços',
-  alimentacao: 'Alimentação',
-  transporte: 'Transporte',
-  saude: 'Saúde',
-  seguros: 'Seguros',
-  educacao: 'Educação',
-  familia_e_dependentes: 'Família e dependentes',
-  lazer_entretenimento: 'Lazer e entretenimento',
-  cuidados_pessoais: 'Cuidados pessoais',
-  pets: 'Pets',
-  assinaturas_e_softwares: 'Assinaturas e softwares',
-  impostos_taxas_e_contribuicoes: 'Impostos, taxas e contribuições',
-  servicos_financeiros: 'Serviços financeiros',
-  investimentos_e_poupanca: 'Investimentos e poupança',
-  doacoes_contribuicoes: 'Doações e contribuições',
-  manutencao_reparos_servicos_domesticos: 'Manutenção e serviços domésticos',
-  compras_e_bens_duraveis: 'Compras e bens duráveis',
-  parcelamentos_e_financiamentos: 'Parcelamentos e financiamentos',
-  multas_penalidades_e_juros: 'Multas, penalidades e juros',
-  despesas_trabalho_empresariais: 'Despesas de trabalho',
-  outras_despesas: 'Outras despesas',
-  transferencias: 'Transferências',
-  sem_categoria: 'Sem categoria'
-};
-
-function normalizarSlug(v) {
-  return String(v === null || v === undefined ? '' : v)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
-function tituloDeSlug(slug) {
-  return slug.split('_').filter(Boolean)
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join(' ');
-}
-
 function categoriaInfo(valor) {
-  const bruto = String(valor === null || valor === undefined ? '' : valor).trim();
-  if (!bruto) return { nome: ROTULOS.sem_categoria, icone: iconeCategoria('sem_categoria') };
-
-  const chave = normalizarSlug(bruto);
-  const icone = iconeCategoria(chave);
-
-  if (ROTULOS[chave]) return { nome: ROTULOS[chave], icone };
-
-  if (/\s/.test(bruto) || /[A-ZÀ-Ý]/.test(bruto)) {
-    return { nome: bruto, icone };
-  }
-
-  return { nome: tituloDeSlug(chave), icone };
+  return {
+    nome: rotuloCategoria(valor),
+    icone: iconeCategoria(valor)
+  };
 }
 
 /* ================= datas ================= */
@@ -386,12 +319,16 @@ function heroHtml(h, p, banco) {
     </div>`;
 }
 
-function painelHtml(itens, classe) {
-  return '<div class="resumo-painel' + (classe ? ' ' + classe : '') + '">' + itens.map((i) => `
-    <div>
-      <span class="rotulo">${esc(i.rotulo)}</span>
-      <span class="valor ${i.classe || ''}">${i.valor}</span>
-    </div>`).join('') + '</div>';
+function faixaMedia(valor, dias) {
+  const n = Math.max(1, dias);
+  return `
+    <div class="kpi-faixa">
+      <div class="kpi-faixa__texto">
+        <span class="kpi-faixa__rotulo">Média por dia</span>
+        <span class="kpi-faixa__nota">Despesas do período divididas por ${n} ${n === 1 ? 'dia' : 'dias'}</span>
+      </div>
+      <strong class="kpi-faixa__valor">${brl(valor)}</strong>
+    </div>`;
 }
 
 /* ================= avatar do usuário ================= */
@@ -607,7 +544,7 @@ function linhaTransacao(t) {
   const receita = String(pegar(t, ['tipo'], '')).toLowerCase() === 'receita';
   const status = pegar(t, ['status', 'situacao'], null);
 
-  const meta = [cat, banco].filter(Boolean).join(' · ');
+  const meta = [cat ? rotuloCategoria(cat) : '', banco].filter(Boolean).join(' · ');
 
   return `
     <li class="dia-item">
@@ -787,40 +724,6 @@ function blocoCategorias(categorias, total) {
     '<div class="bloco"><div class="cat-lista">' + linhas + '</div></div>';
 }
 
-function blocoTendencia(tendencia) {
-  if (!tendencia.length) {
-    return secaoTopo('Tendência') + `
-      <div class="vazio">
-        <p class="vazio__titulo">Sem histórico no período</p>
-        <p class="vazio__texto">A tendência aparece quando houver mais de um mês com lançamentos.</p>
-      </div>`;
-  }
-
-  const maximo = Math.max(1, ...tendencia.map((t) => Math.max(t.receitas, t.despesas)));
-
-  const colunas = tendencia.map((t) => {
-    const hRec = Math.max(2, Math.round((t.receitas / maximo) * 88));
-    const hDes = Math.max(2, Math.round((t.despesas / maximo) * 88));
-    return `
-      <div class="tendencia__col">
-        <div class="tendencia__barras">
-          <span class="tendencia__barra tendencia__barra--rec" style="height:${hRec}px" title="Receitas ${brl(t.receitas)}"></span>
-          <span class="tendencia__barra tendencia__barra--des" style="height:${hDes}px" title="Despesas ${brl(t.despesas)}"></span>
-        </div>
-        <span class="tendencia__mes">${esc(t.rotulo)}</span>
-      </div>`;
-  }).join('');
-
-  return secaoTopo('Tendência') + `
-    <div class="bloco">
-      <div class="tendencia">${colunas}</div>
-      <div class="legenda">
-        <span><i style="background:var(--verde)"></i>Receitas</span>
-        <span><i style="background:var(--vermelho)"></i>Despesas</span>
-      </div>
-    </div>`;
-}
-
 function tokenStatus(status) {
   const s = String(status || '').toLowerCase().replace(/[\s_-]/g, '');
   if (!s) return '';
@@ -829,37 +732,6 @@ function tokenStatus(status) {
   if (s.indexOf('emdia') >= 0 || s.indexOf('pago') >= 0 || s.indexOf('fechad') >= 0) return '<span class="token token--emdia">Em dia</span>';
   if (s.indexOf('pendent') >= 0 || s.indexOf('previst') >= 0 || s.indexOf('agendad') >= 0) return '<span class="token token--proximo">Previsto</span>';
   return '';
-}
-
-function blocoCartoes(cartoes) {
-  if (!cartoes.length) {
-    return secaoTopo('Cartões') + `
-      <div class="vazio">
-        <p class="vazio__titulo">Nenhum cartão cadastrado</p>
-        <p class="vazio__texto">Cadastre um cartão para acompanhar limite usado e fatura do período.</p>
-      </div>`;
-  }
-
-  const itens = cartoes.map((c) => {
-    const pct = c.limite > 0 ? Math.min(100, (c.usado / c.limite) * 100) : 0;
-    const classe = pct >= 90 ? ' cat--estouro' : pct >= 70 ? ' cat--alerta' : '';
-    return `
-      <div class="cartao-uso__item${classe}">
-        <div class="cartao-uso__topo">
-          <span class="cartao-uso__nome">${esc(c.nome)}</span>
-          ${tokenStatus(c.status)}
-        </div>
-        <div class="progresso"><span style="width:${Math.max(2, pct).toFixed(1)}%"></span></div>
-        <div class="cartao-uso__pe">
-          <span>${brl(c.usado)} de ${brl(c.limite)}</span>
-          <span>Fatura ${brl(c.fatura)}</span>
-        </div>
-      </div>`;
-  }).join('');
-
-  const totalFaturas = cartoes.reduce((s, c) => s + c.fatura, 0);
-  return secaoTopo('Cartões', esc(brl(totalFaturas) + ' em faturas')) +
-    '<div class="bloco"><div class="cartao-uso">' + itens + '</div></div>';
 }
 
 function contaAvatarHtml(c) {
@@ -1125,25 +997,23 @@ export async function renderizar() {
           <div id="contas-slot" class="lado-contas"></div>
         </div>
       </div>
+      <div id="media-slot"></div>
+      <div id="transf-corpo"><p class="carregando">Carregando…</p></div>
       <div id="resumo-corpo"><p class="carregando">Carregando…</p></div>
     </section>`;
 
   ligarControles();
 
-  const [per, cat, ten, dia, ctr, cts] = await Promise.allSettled([
+  const [per, cat, dia, cts] = await Promise.allSettled([
     resumoPeriodo(p.inicio, p.fim),
     resumoCategorias(p.inicio, p.fim),
-    resumoTendencia(p.inicio, p.fim),
     resumoDiario(p.inicio, p.fim, estado.bancoId),
-    cartoesUso(),
     contasSaldos()
   ]);
 
   if (seq !== renderSeq) return;
 
   const periodo = per.status === 'fulfilled' ? objeto(per.value) : {};
-  const receitas = num(pegar(periodo, ['receitas', 'receita', 'total_receitas', 'entradas', 'total_entradas'], 0));
-  const despesas = num(pegar(periodo, ['despesas', 'despesa', 'total_despesas', 'saidas', 'total_saidas'], 0));
 
   const receitasRealizadas = num(pegar(periodo, ['receitas_realizadas', 'receita_realizada', 'receitas_pagas'], 0));
   const receitasPrevistas = num(pegar(periodo, ['receitas_previstas', 'receita_prevista', 'receitas_pendentes'], 0));
@@ -1166,14 +1036,7 @@ export async function renderizar() {
     .filter((c) => c.valor > 0)
     .sort((a, b) => b.valor - a.valor);
 
-  const totalCategorias = categorias.reduce((s, c) => s + c.valor, 0) || despesas;
-
-  const tendencia = (ten.status === 'fulfilled' ? lista(ten.value, ['meses', 'tendencia', 'itens', 'dados', 'serie']) : [])
-    .map((t) => ({
-      rotulo: String(pegar(t, ['mes', 'mes_ref', 'rotulo', 'periodo', 'label', 'nome'], '')),
-      receitas: num(pegar(t, ['receitas', 'receita', 'total_receitas', 'entradas'], 0)),
-      despesas: num(pegar(t, ['despesas', 'despesa', 'total_despesas', 'saidas'], 0))
-    }));
+  const totalCategorias = categorias.reduce((s, c) => s + c.valor, 0);
 
   const diario = (dia.status === 'fulfilled' ? lista(dia.value, ['dias', 'itens', 'dados']) : [])
     .map((d) => {
@@ -1198,28 +1061,6 @@ export async function renderizar() {
   const erroDiario = dia.status === 'rejected'
     ? (dia.reason && dia.reason.message ? dia.reason.message : String(dia.reason))
     : null;
-
-  const cartoes = (ctr.status === 'fulfilled' ? lista(ctr.value, ['cartoes', 'itens', 'dados']) : [])
-    .map((c) => {
-      const limite = num(pegar(c, ['limite', 'limite_total', 'limitetotal'], 0));
-      const disponivel = pegar(c, ['disponivel', 'limite_disponivel'], null);
-      let usado = pegar(c, ['usado', 'utilizado', 'limite_usado', 'uso'], null);
-      if (usado === null && disponivel !== null) usado = limite - num(disponivel);
-
-      const venc = pegar(c, ['vencimento_atual', 'vencimento', 'data_vencimento'], null);
-      let status = pegar(c, ['status', 'situacao'], null);
-      if (!status && venc) {
-        status = String(venc).slice(0, 10) < iso(new Date()) ? 'vencido' : 'a vencer';
-      }
-
-      return {
-        nome: String(pegar(c, ['nome', 'cartao', 'name', 'apelido'], 'Cartão')),
-        limite,
-        usado: num(usado),
-        fatura: num(pegar(c, ['fatura', 'fatura_atual', 'total_fatura', 'valor_fatura'], 0)),
-        status
-      };
-    });
 
   const contas = (cts.status === 'fulfilled' ? lista(cts.value, ['contas', 'itens', 'dados']) : [])
     .map((c) => ({
@@ -1275,6 +1116,9 @@ export async function renderizar() {
   const calSlot = document.getElementById('calendario');
   if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario, bancoSel ? bancoSel.nome : null);
 
+  const mediaSlot = document.getElementById('media-slot');
+  if (mediaSlot) mediaSlot.innerHTML = faixaMedia(despesasHero / Math.max(1, p.dias), p.dias);
+
   const corpo = document.getElementById('resumo-corpo');
   if (!corpo) return;
 
@@ -1285,15 +1129,17 @@ export async function renderizar() {
     partes.push('<div class="aviso aviso--erro">Não foi possível carregar o resumo do período: ' + esc(msg) + '</div>');
   }
 
-  partes.push(painelHtml([
-    { rotulo: 'Média por dia', valor: brl(despesasHero / Math.max(1, p.dias)) }
-  ], 'resumo-painel--unico'));
-
   partes.push(blocoCategorias(categorias, totalCategorias));
-  partes.push(blocoTendencia(tendencia));
-  partes.push(blocoCartoes(cartoes));
 
   corpo.innerHTML = partes.join('');
+
+  await renderTransferencias({
+    inicio: p.inicio,
+    fim: p.fim,
+    bancoId: estado.bancoId,
+    bancoNome: bancoSel ? bancoSel.nome : null,
+    sub: p.sub
+  });
 }
 
 window.renderizar = renderizar;
