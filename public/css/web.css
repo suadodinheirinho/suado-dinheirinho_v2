@@ -2532,20 +2532,31 @@ button.lanc-novo:active { transform: translateY(1px); }
   background: #f8fafc;
 }
 
-.rateio__chave {
+.rateio__cabeca {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #334155;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.rateio__titulo {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #475569;
+}
+
+.rateio__dica {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #94a3b8;
 }
 
 .rateio__lista {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 10px;
 }
 
 .rateio__linha {
@@ -2558,8 +2569,27 @@ button.lanc-novo:active { transform: translateY(1px); }
   padding: 8px 10px;
 }
 
-.rateio__nome {
+.rateio__linha[data-ativo="0"] { opacity: .55; }
+
+.rateio__check {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+
+.rateio__quem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.rateio__nome {
   font-size: 13px;
   color: #0f172a;
   overflow: hidden;
@@ -2567,23 +2597,53 @@ button.lanc-novo:active { transform: translateY(1px); }
   white-space: nowrap;
 }
 
-.rateio__valor {
-  width: 110px;
+.rateio__campos {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.rateio__campo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   height: 34px;
   padding: 0 8px;
   border: 1px solid #dbe3ee;
   border-radius: 8px;
+  background: #fff;
+}
+
+.rateio__campo:focus-within {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 2px #bfdbfe;
+}
+
+.rateio__prefixo {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.rateio__valor,
+.rateio__pct {
+  width: 70px;
+  border: 0;
+  outline: 0;
+  background: transparent;
   font-family: inherit;
   font-size: 13px;
   text-align: right;
+  color: #0f172a;
 }
 
-.rateio__valor:disabled { background: #f1f5f9; color: #94a3b8; }
+.rateio__valor:disabled,
+.rateio__pct:disabled { color: #94a3b8; }
 
 .rateio__vazio {
   font-size: 12px;
   color: #64748b;
-  margin: 8px 0 0;
+  margin: 0;
 }
 
 .rateio__resumo {
@@ -2683,7 +2743,10 @@ button.lanc-novo:active { transform: translateY(1px); }
   .form__grade { grid-template-columns: 1fr; }
 
   .rateio__linha { flex-wrap: wrap; }
-  .rateio__valor { width: 100%; }
+  .rateio__campos { width: 100%; }
+  .rateio__campo { flex: 1; }
+  .rateio__valor,
+  .rateio__pct { width: 100%; }
 
   .dia-modal__painel--form .form__acoes { width: 100%; }
   .dia-modal__painel--form .form-btn { flex: 1; }

@@ -27,6 +27,8 @@ function num(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
+const centavos = (v) => Math.round(num(v) * 100);
+
 const ENTIDADES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ENTIDADES[c]);
 
@@ -73,7 +75,6 @@ const estado = {
   pessoas: [],
   eu: null,
   apoioCarregado: false,
-  rateioLigado: false,
   rateio: [],
   salvando: false
 };
@@ -189,10 +190,10 @@ function montar() {
           </div>
 
           <div class="rateio">
-            <label class="rateio__chave">
-              <input type="checkbox" name="rateio">
-              <span>Dividir entre responsáveis</span>
-            </label>
+            <div class="rateio__cabeca">
+              <span class="rateio__titulo">Responsáveis</span>
+              <span class="rateio__dica">Você já entra marcado com o valor cheio. Ao marcar outra pessoa o valor é dividido igualmente — ajuste por valor ou por percentual se precisar.</span>
+            </div>
             <div class="rateio__lista" id="rateio-lista"></div>
             <p class="rateio__resumo" id="rateio-resumo"></p>
           </div>
@@ -361,9 +362,13 @@ function totalAtual() {
   return num(campo('valor') ? campo('valor').value : 0);
 }
 
-function distribuir() {
-  const ativos = estado.rateio.filter((r) => r.ativo);
-  const total = totalAtual();
+function ativosRateio() {
+  return estado.rateio.filter((r) => r.ativo);
+}
+
+function distribuirIgual() {
+  const ativos = ativosRateio();
+  const total = centavos(totalAtual());
 
   if (!ativos.length) {
     estado.rateio.forEach((r) => { r.valor = 0; });
@@ -371,9 +376,8 @@ function distribuir() {
     return;
   }
 
-  const centavos = Math.round(total * 100);
-  const base = Math.floor(centavos / ativos.length);
-  const resto = centavos - base * ativos.length;
+  const base = Math.floor(total / ativos.length);
+  const resto = total - base * ativos.length;
 
   estado.rateio.forEach((r) => { r.valor = 0; });
   ativos.forEach((r, i) => { r.valor = (base + (i < resto ? 1 : 0)) / 100; });
@@ -381,15 +385,43 @@ function distribuir() {
   pintarRateio();
 }
 
+function aplicarValor(id, valor) {
+  const reg = estado.rateio.find((r) => r.id === id);
+  if (!reg) return;
+
+  const total = centavos(totalAtual());
+  const outros = estado.rateio.filter((r) => r.ativo && r.id !== id);
+
+  if (!outros.length) {
+    reg.valor = total / 100;
+    return;
+  }
+
+  const meu = Math.max(0, Math.min(centavos(valor), total));
+  reg.valor = meu / 100;
+
+  const restante = total - meu;
+  const base = Math.floor(restante / outros.length);
+  const resto = restante - base * outros.length;
+
+  outros.forEach((r, i) => { r.valor = (base + (i < resto ? 1 : 0)) / 100; });
+}
+
+function aplicarPercentual(id, pct) {
+  const total = centavos(totalAtual());
+  const p = Math.max(0, Math.min(num(pct), 100));
+  aplicarValor(id, Math.round((total * p) / 100) / 100);
+}
+
+function percentualDe(r) {
+  const total = totalAtual();
+  if (!(total > 0)) return 0;
+  return Math.round((num(r.valor) / total) * 10000) / 100;
+}
+
 function pintarRateio() {
   const alvo = el('rateio-lista');
   if (!alvo) return;
-
-  if (!estado.rateioLigado) {
-    alvo.innerHTML = '';
-    resumoRateio();
-    return;
-  }
 
   if (!estado.rateio.length) {
     alvo.innerHTML = '<p class="rateio__vazio">Nenhuma pessoa encontrada para dividir.</p>';
@@ -402,44 +434,81 @@ function pintarRateio() {
     const img = r.avatar
       ? '<img class="conta-avatar__img" src="' + esc(r.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
       : '';
+    const bloqueado = r.ativo ? '' : ' disabled';
 
     return `
-      <label class="rateio__linha">
-        <input type="checkbox" data-rateio-id="${esc(r.id)}"${r.ativo ? ' checked' : ''}>
-        <span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">
-          <span class="conta-avatar__letra">${esc(letra)}</span>${img}
+      <div class="rateio__linha" data-ativo="${r.ativo ? '1' : '0'}">
+        <input class="rateio__check" type="checkbox" id="rateio-${esc(r.id)}"
+          data-rateio-id="${esc(r.id)}"${r.ativo ? ' checked' : ''}>
+        <label class="rateio__quem" for="rateio-${esc(r.id)}">
+          <span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">
+            <span class="conta-avatar__letra">${esc(letra)}</span>${img}
+          </span>
+          <span class="rateio__nome">${esc(r.nome)}</span>
+        </label>
+        <span class="rateio__campos">
+          <span class="rateio__campo">
+            <span class="rateio__prefixo">R$</span>
+            <input class="rateio__valor" type="number" step="0.01" min="0" inputmode="decimal"
+              data-rateio-valor="${esc(r.id)}" value="${num(r.valor).toFixed(2)}"${bloqueado}>
+          </span>
+          <span class="rateio__campo">
+            <input class="rateio__pct" type="number" step="0.01" min="0" max="100" inputmode="decimal"
+              data-rateio-pct="${esc(r.id)}" value="${percentualDe(r).toFixed(2)}"${bloqueado}>
+            <span class="rateio__prefixo">%</span>
+          </span>
         </span>
-        <span class="rateio__nome">${esc(r.nome)}</span>
-        <input class="rateio__valor" type="number" step="0.01" min="0" inputmode="decimal"
-          data-rateio-valor="${esc(r.id)}" value="${num(r.valor).toFixed(2)}"${r.ativo ? '' : ' disabled'}>
-      </label>`;
+      </div>`;
   }).join('');
 
   resumoRateio();
+}
+
+function sincronizarInputsRateio() {
+  const alvo = el('rateio-lista');
+  if (!alvo) return;
+
+  const foco = document.activeElement;
+
+  alvo.querySelectorAll('[data-rateio-valor]').forEach((inp) => {
+    const reg = estado.rateio.find((r) => r.id === inp.getAttribute('data-rateio-valor'));
+    if (!reg || inp === foco) return;
+    inp.value = num(reg.valor).toFixed(2);
+  });
+
+  alvo.querySelectorAll('[data-rateio-pct]').forEach((inp) => {
+    const reg = estado.rateio.find((r) => r.id === inp.getAttribute('data-rateio-pct'));
+    if (!reg || inp === foco) return;
+    inp.value = percentualDe(reg).toFixed(2);
+  });
 }
 
 function resumoRateio() {
   const alvo = el('rateio-resumo');
   if (!alvo) return;
 
-  if (!estado.rateioLigado) {
+  const ativos = ativosRateio();
+  const total = totalAtual();
+  const soma = ativos.reduce((s, r) => s + num(r.valor), 0);
+  const diferenca = Math.round((total - soma) * 100) / 100;
+
+  if (!estado.rateio.length) {
     alvo.textContent = '';
     alvo.className = 'rateio__resumo';
     return;
   }
 
-  const soma = estado.rateio.filter((r) => r.ativo).reduce((s, r) => s + num(r.valor), 0);
-  const total = totalAtual();
-  const diferenca = Math.round((total - soma) * 100) / 100;
-
-  if (!estado.rateio.some((r) => r.ativo)) {
-    alvo.textContent = 'Marque quem participa deste lançamento.';
+  if (!ativos.length) {
+    alvo.textContent = 'Marque ao menos um responsável.';
     alvo.className = 'rateio__resumo rateio__resumo--alerta';
     return;
   }
 
   if (Math.abs(diferenca) < 0.01) {
-    alvo.textContent = 'Partes somam ' + brl(soma) + ' do total de ' + brl(total) + '.';
+    const partes = ativos.length === 1
+      ? 'Integral para ' + ativos[0].nome + ': ' + brl(soma) + '.'
+      : 'Dividido entre ' + ativos.length + ' — partes somam ' + brl(soma) + ' do total de ' + brl(total) + '.';
+    alvo.textContent = partes;
     alvo.className = 'rateio__resumo rateio__resumo--ok';
     return;
   }
@@ -511,6 +580,7 @@ function preencherCampos(fonte) {
   }
 
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
+  const total = totalAtual();
 
   estado.rateio = estado.pessoas.map((p) => {
     const achou = divisoes.find((d) => String(d.id) === String(p.id));
@@ -523,9 +593,21 @@ function preencherCampos(fonte) {
     };
   });
 
-  estado.rateioLigado = divisoes.length > 1;
+  if (!divisoes.length && estado.rateio.length) {
+    const meuId = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
+    let alvo = estado.rateio.find((r) => r.id === meuId);
 
-  if (campo('rateio')) campo('rateio').checked = estado.rateioLigado;
+    if (!alvo && estado.rateio.length === 1) alvo = estado.rateio[0];
+
+    if (alvo) {
+      alvo.ativo = true;
+      alvo.valor = total;
+    } else {
+      distribuirIgual();
+      return;
+    }
+  }
+
   pintarRateio();
 }
 
@@ -556,10 +638,9 @@ function coletar() {
       : null;
   }
 
-  if (estado.rateioLigado) {
-    dados.divisoes = estado.rateio
-      .filter((r) => r.ativo)
-      .map((r) => ({ usuario_id: r.id, valor: num(r.valor) }));
+  const ativos = ativosRateio();
+  if (ativos.length) {
+    dados.divisoes = ativos.map((r) => ({ usuario_id: r.id, valor: num(r.valor) }));
   }
 
   return dados;
@@ -576,13 +657,13 @@ function validar(dados) {
     if (dados.banco_destino_id === dados.banco_id) return 'A conta de destino deve ser diferente da origem.';
   }
 
-  if (estado.rateioLigado) {
-    const ativos = estado.rateio.filter((r) => r.ativo);
-    if (!ativos.length) return 'Marque ao menos uma pessoa no rateio.';
+  if (estado.rateio.length) {
+    const ativos = ativosRateio();
+    if (!ativos.length) return 'Marque ao menos um responsável.';
 
     const soma = ativos.reduce((s, r) => s + num(r.valor), 0);
     if (Math.abs(soma - dados.valor) > 0.01) {
-      return 'As partes do rateio somam ' + brl(soma) + ' e o valor do lançamento é ' + brl(dados.valor) + '.';
+      return 'As partes somam ' + brl(soma) + ' e o valor do lançamento é ' + brl(dados.valor) + '.';
     }
   }
 
@@ -648,7 +729,6 @@ export function fecharFormulario() {
 
   estado.item = null;
   estado.onSalvo = null;
-  estado.rateioLigado = false;
   estado.rateio = [];
   estado.salvando = false;
 
@@ -723,26 +803,21 @@ function ligar() {
 
     if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
 
-    if (alvo.name === 'rateio') {
-      estado.rateioLigado = alvo.checked;
-      if (estado.rateioLigado) distribuir();
-      else pintarRateio();
-      return;
-    }
-
-    if (alvo.name === 'valor') {
-      if (estado.rateioLigado) distribuir();
-      else resumoRateio();
-      return;
-    }
+    if (alvo.name === 'valor') { distribuirIgual(); return; }
 
     const idRateio = alvo.getAttribute('data-rateio-id');
     if (idRateio) {
       const reg = estado.rateio.find((r) => r.id === idRateio);
-      if (reg) {
-        reg.ativo = alvo.checked;
-        distribuir();
+      if (!reg) return;
+
+      if (!alvo.checked && ativosRateio().length <= 1) {
+        alvo.checked = true;
+        resumoRateio();
+        return;
       }
+
+      reg.ativo = alvo.checked;
+      distribuirIgual();
     }
   });
 
@@ -750,19 +825,21 @@ function ligar() {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.name === 'valor') {
-      if (estado.rateioLigado) distribuir();
-      else resumoRateio();
+    if (alvo.name === 'valor') { distribuirIgual(); return; }
+
+    const idValor = alvo.getAttribute('data-rateio-valor');
+    if (idValor) {
+      aplicarValor(idValor, alvo.value);
+      sincronizarInputsRateio();
+      resumoRateio();
       return;
     }
 
-    const idRateio = alvo.getAttribute('data-rateio-valor');
-    if (idRateio) {
-      const reg = estado.rateio.find((r) => r.id === idRateio);
-      if (reg) {
-        reg.valor = num(alvo.value);
-        resumoRateio();
-      }
+    const idPct = alvo.getAttribute('data-rateio-pct');
+    if (idPct) {
+      aplicarPercentual(idPct, alvo.value);
+      sincronizarInputsRateio();
+      resumoRateio();
     }
   });
 
