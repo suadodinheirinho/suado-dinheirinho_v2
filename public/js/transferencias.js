@@ -3,7 +3,7 @@
 import { transferenciasListar } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 
-/* ================= utilidades ================= */
+/* ==== utilidades ==== */
 
 const MOEDA = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl = (v) => MOEDA.format(Number(v) || 0);
@@ -40,7 +40,14 @@ function iniciaisDe(nome) {
   return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
-/* ================= datas ================= */
+function ehRpcAusente(msg) {
+  const s = String(msg || '').toLowerCase();
+  return s.indexOf('could not find the function') >= 0 ||
+    s.indexOf('schema cache') >= 0 ||
+    s.indexOf('pgrst202') >= 0;
+}
+
+/* ==== datas ==== */
 
 const DIAS_LONGOS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira',
   'quinta-feira', 'sexta-feira', 'sábado'];
@@ -65,7 +72,7 @@ function dataLonga(chave) {
   return brDataCurta(chave) + ' · ' + DIAS_LONGOS[d.getDay()];
 }
 
-/* ================= estado ================= */
+/* ==== estado ==== */
 
 const estado = {
   ctx: null,
@@ -76,10 +83,11 @@ const estado = {
   status: '',
   ordem: 'data-desc',
   carregando: false,
-  erro: null
+  erro: null,
+  erroCodigo: null
 };
 
-/* ================= normalização ================= */
+/* ==== normalização ==== */
 
 function lado(t, prefixo) {
   const bruto = pegar(t, [prefixo + '_nome', prefixo, 'banco_' + prefixo, prefixo + '_banco', prefixo + '_conta'], '');
@@ -118,7 +126,7 @@ function normalizar(dado) {
     .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 }
 
-/* ================= status ================= */
+/* ==== status ==== */
 
 function chaveStatus(status) {
   return String(status || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -148,7 +156,7 @@ function pillStatus(status) {
   return '<span class="pill pill--warn">' + esc(rotuloStatus(status)) + '</span>';
 }
 
-/* ================= pedaços ================= */
+/* ==== pedaços ==== */
 
 function avatarHtml(l) {
   const letra = l.icone || iniciaisDe(l.nome) || '🏦';
@@ -263,7 +271,7 @@ function shellHtml() {
     <div id="transf-lista"></div>`;
 }
 
-/* ================= filtros ================= */
+/* ==== filtros ==== */
 
 function filtrar() {
   const termo = estado.busca.trim().toLowerCase();
@@ -368,7 +376,19 @@ function pintarLista() {
   }
 
   if (estado.erro) {
-    alvo.innerHTML = '<div class="aviso aviso--erro">Não foi possível carregar as transferências: ' + esc(estado.erro) + '</div>';
+    const ausente = estado.erroCodigo === 'rpc-ausente';
+
+    alvo.innerHTML = `
+      <div class="aviso aviso--erro">
+        <p class="aviso__titulo">${ausente
+          ? 'A RPC de transferências não está disponível'
+          : 'Não foi possível carregar as transferências'}</p>
+        <p class="aviso__texto">${ausente
+          ? 'O banco não expõe <code>app_transferencias_listar</code> no schema cache do PostgREST. Enquanto a função não existir, ou enquanto o cache não for recarregado, este bloco fica sem dados.'
+          : esc(estado.erro)}</p>
+        ${ausente ? '<p class="aviso__codigo">' + esc(estado.erro) + '</p>' : ''}
+      </div>`;
+
     atualizarContagem([]);
     return;
   }
@@ -397,7 +417,7 @@ function pintarLista() {
   alvo.innerHTML = [...mapa.entries()].map(([dia, doDia]) => cardDia(dia, doDia)).join('');
 }
 
-/* ================= detalhe ================= */
+/* ==== detalhe ==== */
 
 function detalheHtml(t) {
   const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
@@ -477,7 +497,7 @@ function abrirDetalhe(id) {
   document.body.classList.add('sem-rolagem');
 }
 
-/* ================= controles ================= */
+/* ==== controles ==== */
 
 function ligar(slot) {
   slot.addEventListener('input', (ev) => {
@@ -544,7 +564,7 @@ function ligar(slot) {
   });
 }
 
-/* ================= entrada ================= */
+/* ==== entrada ==== */
 
 export async function renderTransferencias(ctx) {
   const slot = document.getElementById('transf-corpo');
@@ -553,6 +573,7 @@ export async function renderTransferencias(ctx) {
   estado.ctx = ctx;
   estado.carregando = true;
   estado.erro = null;
+  estado.erroCodigo = null;
   estado.itens = [];
 
   slot.innerHTML = shellHtml();
@@ -568,10 +589,13 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
     estado.itens = normalizar(dado);
     estado.erro = null;
+    estado.erroCodigo = null;
   } catch (e) {
     if (estado.ctx !== ctx) return;
+    const msg = e && e.message ? e.message : String(e);
     estado.itens = [];
-    estado.erro = e && e.message ? e.message : String(e);
+    estado.erro = msg;
+    estado.erroCodigo = ehRpcAusente(msg) ? 'rpc-ausente' : 'generico';
   }
 
   estado.carregando = false;

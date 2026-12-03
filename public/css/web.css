@@ -1348,3 +1348,38 @@ span#user-avatar {
   color: var(--texto);
   overflow-wrap: anywhere;
 }
+
+/* ---- avisos com título, texto e código ---- */
+.aviso__titulo {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--texto);
+}
+
+.aviso__texto {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--texto-2);
+}
+
+.aviso__texto code {
+  padding: 1px 5px;
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.aviso__codigo {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: var(--raio-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--texto-3);
+  overflow-wrap: anywhere;
+}
