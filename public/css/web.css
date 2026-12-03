@@ -1863,3 +1863,132 @@ span#user-avatar {
     padding: 0 6px;
   }
 }
+
+/* tabela de lançamentos */
+.lanc-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lanc-tabela { width: 100%; }
+
+.lanc-tabela th {
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #64748b;
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.lanc-tabela td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef2f8;
+  vertical-align: middle;
+}
+
+.lanc-tabela tbody tr:last-child td { border-bottom: 0; }
+.lanc-tabela .num { text-align: right; white-space: nowrap; }
+
+.celula-data {
+  font-size: 12px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.lanc-valor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-weight: 700;
+}
+
+.lanc-acoes {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.linha-ocupada { opacity: .5; }
+
+.avatar-pilha {
+  display: inline-flex;
+  align-items: center;
+}
+
+.avatar-pilha .conta-avatar {
+  margin-left: -6px;
+  border: 2px solid #fff;
+}
+
+.avatar-pilha .conta-avatar:first-child { margin-left: 0; }
+
+.avatar-mais {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: -6px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.lanc-paginacao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid #eef2f8;
+}
+
+.lanc-paginacao__botoes { display: flex; gap: 6px; }
+
+.btn-mini:disabled { opacity: .45; cursor: default; }
+
+/* pop-up do formulário: folha inferior no mobile */
+.dia-modal:not([hidden]) { display: flex; }
+
+@media (max-width: 640px) {
+  .dia-modal { align-items: flex-end; }
+
+  .dia-modal__painel--form {
+    width: 100%;
+    max-width: 100%;
+    max-height: 94vh;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .form__grade { grid-template-columns: 1fr; }
+
+  .rateio__linha { flex-wrap: wrap; }
+  .rateio__valor { width: 100%; }
+
+  .form__rodape {
+    position: sticky;
+    bottom: 0;
+    background: #fff;
+  }
+
+  .form__acoes { width: 100%; }
+  .form-btn { flex: 1; }
+
+  .lanc-tabela th:nth-child(3),
+  .lanc-tabela td:nth-child(3),
+  .lanc-tabela th:nth-child(4),
+  .lanc-tabela td:nth-child(4) {
+    display: none;
+  }
+}

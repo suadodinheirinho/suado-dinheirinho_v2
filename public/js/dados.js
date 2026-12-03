@@ -11,55 +11,17 @@ async function chamar(nome, params = {}) {
 
 const idOuNulo = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
-function rpcAusente(msg) {
-  const s = String(msg || '').toLowerCase();
-  return s.indexOf('could not find the function') >= 0 ||
-    s.indexOf('schema cache') >= 0 ||
-    s.indexOf('pgrst202') >= 0;
-}
+const textoOuNulo = (v) => {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return s ? s : null;
+};
 
-function primeira(obj, chaves) {
-  if (!obj || typeof obj !== 'object') return null;
-  for (let i = 0; i < chaves.length; i += 1) {
-    const v = obj[chaves[i]];
-    if (v !== null && v !== undefined && v !== '') return v;
-  }
-  return null;
-}
+const inteiro = (v, padrao) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : padrao;
+};
 
-function extrairLista(dado) {
-  if (Array.isArray(dado)) return dado;
-  if (!dado || typeof dado !== 'object') return [];
-  const candidatos = ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'];
-  for (let i = 0; i < candidatos.length; i += 1) {
-    const v = dado[candidatos[i]];
-    if (Array.isArray(v)) return v;
-  }
-  return [];
-}
-
-function paraTransferencia(t) {
-  return {
-    id: primeira(t, ['id', 'transacao_id', 'transferencia_id']),
-    data: String(primeira(t, ['data', 'data_ref', 'data_transferencia', 'dia']) || '').slice(0, 10),
-    valor: primeira(t, ['valor', 'valor_total', 'minha_parte_valor', 'total']),
-    descricao: primeira(t, ['descricao', 'historico', 'observacao']),
-    categoria: primeira(t, ['categoria_text', 'categoria', 'categoria_nome']),
-    status: primeira(t, ['status', 'situacao']),
-
-    origem_id: primeira(t, ['banco_id', 'conta_id', 'origem_id', 'banco_origem_id']),
-    origem_nome: primeira(t, ['banco_nome', 'banco', 'conta_nome', 'origem_nome', 'banco_origem_nome']),
-    origem_logo: primeira(t, ['banco_logo', 'origem_logo']),
-    origem_icone: primeira(t, ['banco_icone', 'origem_icone']),
-    origem_cor: primeira(t, ['banco_cor', 'origem_cor']),
-
-    destino_id: primeira(t, ['banco_destino_id', 'destino_id', 'conta_destino_id', 'destino_banco_id']),
-    destino_nome: primeira(t, ['banco_destino_nome', 'destino_nome', 'conta_destino_nome', 'banco_destino', 'destino_banco_nome']),
-    destino_logo: primeira(t, ['banco_destino_logo', 'destino_logo']),
-    destino_icone: primeira(t, ['banco_destino_icone', 'destino_icone']),
-    destino_cor: primeira(t, ['banco_destino_cor', 'destino_cor'])
-  };
-}
+/* ==== resumo ==== */
 
 export const resumoPeriodo = (inicio, fim) => chamar('app_resumo_periodo', { p_inicio: inicio, p_fim: fim });
 export const resumoCategorias = (inicio, fim) => chamar('app_resumo_categorias', { p_inicio: inicio, p_fim: fim });
@@ -74,130 +36,102 @@ export const resumoDiaDetalhe = (dia, bancoId = null) =>
 export const contasSaldos = () => chamar('app_contas_saldos');
 export const cartoesUso = () => chamar('app_cartoes_uso');
 
-export const transacoesListar = (inicio, fim, filtros = {}) =>
-  chamar('web_listar_transacoes', {
-    p_inicio: inicio,
-    p_fim: fim,
-    p_tipo: filtros.tipo || null,
-    p_status: filtros.status || null,
-    p_categoria: filtros.categoria || null,
-    p_subcategoria: filtros.subcategoria || null,
-    p_responsavel: idOuNulo(filtros.responsavel),
-    p_banco: idOuNulo(filtros.banco),
-    p_descricao: filtros.descricao || null,
-    p_limit: filtros.limit || 200,
-    p_offset: filtros.offset || 0
-  });
-
-export const transacaoObter = (id) => chamar('web_obter_transacao', { p_id: Number(id) });
-
-export const transacaoSalvar = (id, dados) =>
-  chamar('web_salvar_transacao', { p_id: id ? Number(id) : null, p_dados: dados });
-
-export const transacaoAlternarStatus = (id) =>
-  chamar('web_alternar_status_transacao', { p_id: Number(id) });
-
-export const transacaoExcluir = (id) => chamar('web_excluir_transacao', { p_id: Number(id) });
-
-export async function transferenciasListar(inicio, fim, bancoId = null) {
-  try {
-    const dado = await chamar('app_transferencias_listar', {
-      p_inicio: inicio,
-      p_fim: fim,
-      p_banco_id: idOuNulo(bancoId)
-    });
-    return dado;
-  } catch (e) {
-    if (!rpcAusente(e && e.message)) throw e;
-  }
-
-  const dado = await chamar('web_listar_transacoes', {
-    p_inicio: inicio,
-    p_fim: fim,
-    p_tipo: 'transferencia',
-    p_banco: idOuNulo(bancoId),
-    p_limit: 500,
-    p_offset: 0
-  });
-
-  return { transferencias: extrairLista(dado).map(paraTransferencia) };
-}
-
-// Rateio (web_transacao_divisoes) dos lançamentos listados.
-export async function divisoesListar(ids) {
-  const lista = (ids || []).map(Number).filter((n) => Number.isFinite(n));
-  if (!lista.length) return null;
-
-  const tentativas = [
-    ['web_transacoes_responsaveis', { p_ids: lista }],
-    ['app_transacoes_responsaveis', { p_ids: lista }],
-    ['web_transacao_divisoes_listar', { p_ids: lista }]
-  ];
-
-  for (let i = 0; i < tentativas.length; i += 1) {
-    try {
-      return await chamar(tentativas[i][0], tentativas[i][1]);
-    } catch (e) {
-      if (!rpcAusente(e && e.message)) throw e;
-    }
-  }
-
-  return null;
-}
-
-// Pessoas da casa: nome + avatar. web_pessoas_listar descobre sozinha a
-// tabela de usuários e devolve [{ id, nome, avatar }].
-export async function pessoasListar() {
-  const tentativas = [
-    ['web_pessoas_listar', {}],
-    ['app_membros_listar', {}],
-    ['web_membros_listar', {}],
-    ['app_usuarios_listar', {}],
-    ['web_usuarios_listar', {}],
-    ['app_pessoas_listar', {}],
-    ['app_casa_membros', {}]
-  ];
-
-  for (let i = 0; i < tentativas.length; i += 1) {
-    try {
-      return await chamar(tentativas[i][0], tentativas[i][1]);
-    } catch (e) {
-      if (!rpcAusente(e && e.message)) throw e;
-    }
-  }
-
-  return null;
-}
-
-function paraPessoa(u) {
-  const m = u && u.user_metadata ? u.user_metadata : {};
-  const email = u && u.email ? u.email : '';
-  const nome = m.full_name || m.name || m.nome || m.display_name ||
-    (email ? email.split('@')[0] : '');
-  const avatar = m.avatar_url || m.picture || m.avatar || m.foto || '';
-
-  return { id: u && u.id ? u.id : '', email, nome, avatar };
-}
-
-// Usuário logado: traz o avatar do Google quando o login foi por OAuth.
-export async function usuarioAtual() {
-  try {
-    const { data } = await sb.auth.getSession();
-    const sessao = data && data.session ? data.session.user : null;
-    if (sessao) return paraPessoa(sessao);
-  } catch (e) {
-    /* segue para getUser */
-  }
-
-  try {
-    const { data } = await sb.auth.getUser();
-    if (data && data.user) return paraPessoa(data.user);
-  } catch (e) {
-    /* sem sessão */
-  }
-
-  return null;
-}
+export const transferenciasListar = (inicio, fim, bancoId = null) =>
+  chamar('app_transferencias_listar', { p_inicio: inicio, p_fim: fim, p_banco_id: idOuNulo(bancoId) });
 
 export const casaNome = () => chamar('app_casa_nome');
 export const atualizarCasaNome = (nome) => chamar('app_atualizar_casa_nome', { p_nome: nome });
+
+/* ==== transações ==== */
+/* web_listar_transacoes(p_inicio, p_fim, p_tipo, p_status, p_categoria,
+   p_subcategoria, p_responsavel, p_banco, p_descricao, p_limit, p_offset)
+   Os onze nomes precisam ir sempre, mesmo nulos: o PostgREST resolve a
+   função pelo conjunto exato de argumentos. */
+
+export const transacoesListar = (inicio, fim, opcoes = {}) => {
+  const o = opcoes || {};
+
+  return chamar('web_listar_transacoes', {
+    p_inicio: inicio,
+    p_fim: fim,
+    p_tipo: textoOuNulo(o.tipo),
+    p_status: textoOuNulo(o.status),
+    p_categoria: textoOuNulo(o.categoria),
+    p_subcategoria: textoOuNulo(o.subcategoria),
+    p_responsavel: idOuNulo(o.responsavel),
+    p_banco: idOuNulo(o.banco),
+    p_descricao: textoOuNulo(o.descricao),
+    p_limit: inteiro(o.limit, 50),
+    p_offset: inteiro(o.offset, 0)
+  });
+};
+
+export const transacoesDados = (mes = null, tipo = null, categoria = null, subcategoria = null, busca = null, limite = 200) =>
+  chamar('web_transacoes_dados', {
+    p_mes: textoOuNulo(mes),
+    p_tipo: textoOuNulo(tipo),
+    p_categoria: textoOuNulo(categoria),
+    p_subcategoria: textoOuNulo(subcategoria),
+    p_busca: textoOuNulo(busca),
+    p_limite: inteiro(limite, 200)
+  });
+
+export const obterTransacao = (id) => chamar('web_obter_transacao', { p_id: idOuNulo(id) });
+
+export const salvarTransacao = (id, dados) =>
+  chamar('web_salvar_transacao', { p_id: idOuNulo(id), p_dados: dados || {} });
+
+export const alternarStatusTransacao = (id) =>
+  chamar('web_alternar_status_transacao', { p_id: idOuNulo(id) });
+
+export const excluirTransacao = (id) => chamar('web_excluir_transacao', { p_id: idOuNulo(id) });
+
+/* ==== apoio ==== */
+/* O dump do schema não traz RPC de pessoas nem de divisões. As duas tentam
+   a RPC primeiro e, se ela não existir, caem numa leitura da tabela com a
+   chave anon (o RLS continua valendo). Quando a RPC for criada, basta
+   remover o fallback. */
+
+export async function pessoasListar() {
+  try {
+    return await chamar('app_pessoas_listar');
+  } catch (e) {
+    /* RPC ausente: segue para a leitura da tabela */
+  }
+
+  const { data, error } = await sb
+    .from('web_usuarios')
+    .select('id, nome, avatar_url')
+    .order('nome');
+
+  if (error) throw new Error(error.message);
+  return { pessoas: data || [] };
+}
+
+export async function divisoesListar(ids) {
+  const lista = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isFinite(n));
+  if (!lista.length) return { divisoes: [] };
+
+  const { data, error } = await sb
+    .from('web_transacao_divisoes')
+    .select('transacao_id, usuario_id, valor')
+    .in('transacao_id', lista);
+
+  if (error) throw new Error(error.message);
+  return { divisoes: data || [] };
+}
+
+export async function usuarioAtual() {
+  const { data } = await sb.auth.getUser();
+  const u = data && data.user ? data.user : null;
+  if (!u) return null;
+
+  const meta = u.user_metadata || {};
+
+  return {
+    id: u.id,
+    email: u.email || '',
+    nome: String(meta.full_name || meta.name || u.email || '').trim(),
+    avatar: String(meta.avatar_url || meta.picture || '').trim()
+  };
+}
