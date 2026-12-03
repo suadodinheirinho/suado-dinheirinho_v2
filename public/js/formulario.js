@@ -186,11 +186,6 @@ function montar() {
               <span class="campo__rotulo">Conta</span>
               <select name="banco"><option value="">Selecione a conta</option></select>
             </label>
-
-            <label class="campo" data-destino hidden>
-              <span class="campo__rotulo">Conta de destino</span>
-              <select name="banco_destino"><option value="">Selecione o destino</option></select>
-            </label>
           </div>
 
           <div class="rateio">
@@ -216,6 +211,44 @@ function montar() {
   const hospede = document.createElement('div');
   hospede.innerHTML = html;
   document.body.appendChild(hospede.firstElementChild);
+}
+
+/* ==== conta de destino (só transferência) ==== */
+
+function blocoDestino() {
+  const raiz = el('form-transacao');
+  return raiz ? raiz.querySelector('[data-destino]') : null;
+}
+
+function opcoesBancos(vazio) {
+  return ['<option value="">' + esc(vazio) + '</option>']
+    .concat(estado.bancos.map((b) =>
+      '<option value="' + esc(b.id) + '">' + esc(b.nome) + '</option>'))
+    .join('');
+}
+
+function criarDestino() {
+  const raiz = el('form-transacao');
+  const grade = raiz ? raiz.querySelector('.form__grade') : null;
+  if (!grade) return null;
+
+  const existente = grade.querySelector('[data-destino]');
+  if (existente) return existente;
+
+  const bloco = document.createElement('label');
+  bloco.className = 'campo';
+  bloco.setAttribute('data-destino', '');
+  bloco.innerHTML =
+    '<span class="campo__rotulo">Conta de destino</span>' +
+    '<select name="banco_destino">' + opcoesBancos('Selecione o destino') + '</select>';
+
+  grade.appendChild(bloco);
+  return bloco;
+}
+
+function removerDestino() {
+  const bloco = blocoDestino();
+  if (bloco) bloco.remove();
 }
 
 /* ==== apoio (contas e pessoas) ==== */
@@ -259,18 +292,11 @@ async function carregarApoio() {
 }
 
 function pintarBancos() {
-  const opcoes = ['<option value="">Selecione a conta</option>']
-    .concat(estado.bancos.map((b) =>
-      '<option value="' + esc(b.id) + '">' + esc(b.nome) + '</option>'))
-    .join('');
-
   const conta = campo('banco');
-  if (conta) conta.innerHTML = opcoes;
+  if (conta) conta.innerHTML = opcoesBancos('Selecione a conta');
 
   const destino = campo('banco_destino');
-  if (destino) {
-    destino.innerHTML = opcoes.replace('Selecione a conta', 'Selecione o destino');
-  }
+  if (destino) destino.innerHTML = opcoesBancos('Selecione o destino');
 }
 
 /* ==== dependências entre campos ==== */
@@ -322,10 +348,10 @@ function sincronizarStatus() {
 
 function sincronizarTipo() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
-  const raiz = el('form-transacao');
-  const bloco = raiz ? raiz.querySelector('[data-destino]') : null;
 
-  if (bloco) bloco.hidden = tipo !== 'transferencia';
+  if (tipo === 'transferencia') criarDestino();
+  else removerDestino();
+
   sincronizarStatus();
 }
 
@@ -441,6 +467,7 @@ function mesclar(item, completo) {
       id: String(pegar(completo, ['banco_id', 'conta_id'], '') || ''),
       nome: ''
     },
+    banco_destino_id: String(pegar(completo, ['banco_destino_id', 'conta_destino_id'], '') || ''),
     responsaveis: Array.isArray(base.responsaveis) ? base.responsaveis : []
   };
 }
@@ -472,6 +499,10 @@ function preencherCampos(fonte) {
   sincronizarCategorias(item.categoria || '');
   sincronizarSubcategorias(item.subcategoria || '');
   sincronizarTipo();
+
+  if (tipo === 'transferencia' && campo('banco_destino') && item.banco_destino_id) {
+    campo('banco_destino').value = String(item.banco_destino_id);
+  }
 
   if (campo('status')) {
     campo('status').value = tipo === 'transferencia'
