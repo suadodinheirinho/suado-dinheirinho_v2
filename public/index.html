@@ -13,7 +13,7 @@
 </head>
 <body>
 
-  <div id="tela-login" class="pagina-login hidden">
+  <div id="tela-login" class="pagina-login">
     <div class="login">
       <div class="login__marca">Suado <span>Dinheirinho</span></div>
       <h1 class="login__titulo">Controle o que entra, o que sai e o que sobra.</h1>
@@ -121,25 +121,67 @@
     </nav>
   </div>
 
+  <noscript>
+    <p style="padding:24px;font-family:system-ui,sans-serif;font-size:14px">
+      Este aplicativo precisa de JavaScript ativado para funcionar.
+    </p>
+  </noscript>
+
   <script type="module">
-    import { sessaoAtual, perfilAtual, entrarComGoogle, sair, exigirLogin } from './js/auth.js';
+    import { sessaoAtual, perfilAtual, exigirLogin } from './js/auth.js';
     import { capturarSessaoDaURL } from './js/supabase.js';
 
-    let sessao = await sessaoAtual();
-    if (!sessao) {
-    try {
-        sessao = await capturarSessaoDaURL();
-    } catch (e) {
-        document.getElementById('login-erro').textContent = e.message;
-    }
+    const telaLogin = document.getElementById('tela-login');
+    const shell = document.getElementById('app-shell');
+    const erro = document.getElementById('login-erro');
+
+    function mostrarLogin(mensagem) {
+      shell.classList.add('hidden');
+      telaLogin.classList.remove('hidden');
+      if (mensagem) erro.textContent = mensagem;
     }
 
-    if (exigirLogin(sessao)) {
+    function mostrarApp() {
+      telaLogin.classList.add('hidden');
+      shell.classList.remove('hidden');
+    }
+
     try {
-        const perfil = await perfilAtual();
-        document.getElementById('user-nome').textContent = perfil?.nome ?? '';
-    } catch (e) { console.warn(e); }
-    await renderizar();
+      let sessao = await sessaoAtual();
+
+      if (!sessao) {
+        try {
+          sessao = await capturarSessaoDaURL();
+        } catch (e) {
+          erro.textContent = e.message;
+        }
+      }
+
+      if (!exigirLogin(sessao)) {
+        mostrarLogin();
+      } else {
+        mostrarApp();
+
+        try {
+          const perfil = await perfilAtual();
+          document.getElementById('user-nome').textContent = perfil?.nome ?? '';
+        } catch (e) {
+          console.warn(e);
+        }
+
+        if (typeof window.renderizar === 'function') {
+          try {
+            await window.renderizar();
+          } catch (e) {
+            console.error(e);
+          }
+        } else {
+          console.warn('renderizar() não encontrado: main.js não está carregado.');
+        }
+      }
+    } catch (e) {
+      mostrarLogin('Falha ao iniciar: ' + e.message);
+      console.error(e);
     }
   </script>
 </body>
