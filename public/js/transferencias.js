@@ -3,6 +3,7 @@
 // Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
 // A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
 // Paginação fixa de 10 registros por página.
+// Notifica ouvintes a cada mudança de filtro para os agregados da página.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -108,12 +109,51 @@ const estado = {
   ordem: 'data-desc',
   pagina: 1,
   porPagina: POR_PAGINA,
-  limite: 500,
+  limite: 2000,
   carregando: false,
   erro: null,
   erroCodigo: null,
   ocupado: null
 };
+
+/* ==== ouvintes de filtro ==== */
+
+const ouvintes = [];
+let notificando = false;
+
+export function aoMudarFiltro(fn) {
+  if (typeof fn === 'function' && ouvintes.indexOf(fn) < 0) ouvintes.push(fn);
+}
+
+function notificar() {
+  if (notificando) return;
+  notificando = true;
+  try {
+    ouvintes.forEach((fn) => {
+      try { fn(); } catch (e) { /* ouvinte isolado não derruba a tabela */ }
+    });
+  } finally {
+    notificando = false;
+  }
+}
+
+export function itensFiltrados() {
+  return filtrar();
+}
+
+export function filtrosAtivos() {
+  return {
+    busca: estado.busca,
+    tipo: estado.tipo,
+    status: estado.status,
+    categoria: estado.categoria,
+    subcategoria: estado.subcategoria,
+    responsavel: estado.responsavel,
+    banco: estado.banco,
+    extra: Boolean(estado.busca.trim() || estado.tipo || estado.status ||
+      estado.categoria || estado.subcategoria || estado.responsavel)
+  };
+}
 
 /* ==== normalização ==== */
 
@@ -879,7 +919,7 @@ function paginacaoHtml(atual, total) {
   return '<div class="pag" role="group" aria-label="Paginação">' + botoes.join('') + '</div>';
 }
 
-function pintarTabela() {
+function pintarTabelaInterno() {
   const corpo = document.getElementById('lanc-corpo');
   const rodape = document.getElementById('lanc-rodape');
   if (!corpo || !rodape) return;
@@ -953,6 +993,12 @@ function pintarTabela() {
       <span class="lanc-rodape__saldo ${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</span>
       ${paginacaoHtml(estado.pagina, totalPaginas)}
     </div>`;
+}
+
+// Toda repintura da tabela avisa os agregados da página.
+function pintarTabela() {
+  pintarTabelaInterno();
+  notificar();
 }
 
 /* ==== detalhe ==== */

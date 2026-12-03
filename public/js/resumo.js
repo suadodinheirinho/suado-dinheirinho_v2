@@ -11,10 +11,11 @@ import {
 import {
   renderTransferencias,
   fecharDetalhe,
-  filtrosLancamentosHtml,
-  ligarFiltrosLancamentos,
-  definirBancoFiltro
+  aoMudarFiltro,
+  itensFiltrados,
+  filtrosAtivos
 } from './transferencias.js';
+import { agregar } from './agregados.js';
 import { renderTransacoes, fecharDetalheTransacao } from './transacoes.js';
 import { caminhoLogo, iconeCategoria, rotuloCategoria, preCarregarPresets } from './presets.js';
 
@@ -422,7 +423,7 @@ function mesesDoPeriodo(inicio, fim) {
   return out;
 }
 
-function calendarioHtml(p, diario, erro, banco) {
+function calendarioHtml(p, diario, erro, banco, resumo) {
   const mapa = new Map(diario.map((d) => [d.dia, d]));
   const todos = mesesDoPeriodo(p.inicio, p.fim);
   const meses = todos.slice(0, 6);
@@ -500,8 +501,12 @@ function calendarioHtml(p, diario, erro, banco) {
   const comMovimento = diario.filter((d) => d.quantidade > 0).length;
   const primeiroReg = diario.length ? diario[0] : null;
   const ultimoReg = diario.length ? diario[diario.length - 1] : null;
-  const abertura = primeiroReg ? primeiroReg.acumulado - primeiroReg.saldoDia : 0;
-  const fechamento = ultimoReg ? ultimoReg.acumulado : abertura;
+  const abertura = resumo && Number.isFinite(resumo.abertura)
+    ? resumo.abertura
+    : primeiroReg ? primeiroReg.acumulado - primeiroReg.saldoDia : 0;
+  const fechamento = resumo && Number.isFinite(resumo.fechamento)
+    ? resumo.fechamento
+    : ultimoReg ? ultimoReg.acumulado : abertura;
 
   const nota = todos.length > meses.length
     ? '<p class="cal__nota">Mostrando ' + meses.length + ' de ' + todos.length + ' meses do período.</p>'
@@ -962,6 +967,53 @@ function ligarControles() {
 
 let renderSeq = 0;
 
+let contextoResumo = null;
+
+function repintarAgregados() {
+  if (!contextoResumo) return;
+
+  const { p, bancoSel, contas, abertura, erroDiario, erroPeriodo } = contextoResumo;
+  const filtros = filtrosAtivos();
+  const agg = agregar(itensFiltrados(), filtros.extra ? 0 : abertura);
+
+  const heroSlot = document.getElementById('hero-slot');
+  if (heroSlot) heroSlot.innerHTML = heroHtml(agg.hero, p, bancoSel ? bancoSel.nome : null);
+
+  const contasSlot = document.getElementById('contas-slot');
+  if (contasSlot) {
+    const listaContas = filtros.banco
+      ? contas.filter((c) => c.id === filtros.banco)
+      : contas;
+    contasSlot.innerHTML = blocoContas(listaContas);
+  }
+
+  const calSlot = document.getElementById('calendario');
+  if (calSlot) {
+    calSlot.innerHTML = calendarioHtml(p, agg.diario, erroDiario, bancoSel ? bancoSel.nome : null, agg);
+  }
+
+  const mediaSlot = document.getElementById('media-slot');
+  if (mediaSlot) {
+    const despesas = agg.hero.despesasRealizadas + agg.hero.despesasPrevistas;
+    mediaSlot.innerHTML = faixaMedia(despesas / Math.max(1, p.dias), p.dias);
+  }
+
+  const corpo = document.getElementById('resumo-corpo');
+  if (!corpo) return;
+
+  const partes = [];
+
+  if (erroPeriodo) {
+    partes.push('<div class="aviso aviso--erro">Não foi possível carregar o resumo do período: ' + esc(erroPeriodo) + '</div>');
+  }
+
+  partes.push(blocoCategorias(agg.categorias, agg.totalCategorias));
+
+  corpo.innerHTML = partes.join('');
+}
+
+aoMudarFiltro(repintarAgregados);
+
 export async function renderizar() {
   const alvo = document.getElementById('view');
   if (!alvo) return;
@@ -1156,33 +1208,21 @@ export async function renderizar() {
     hero.saldoPendente = hero.receitasPrevistas - hero.despesasPrevistas;
   }
 
-  const despesasHero = hero.despesasRealizadas + hero.despesasPrevistas;
+  contextoResumo = {
+    p,
+    bancoSel,
+    contas,
+    abertura: (() => {
+      const primeiro = diario.length ? diario[0] : null;
+      return primeiro ? primeiro.acumulado - primeiro.saldoDia : 0;
+    })(),
+    erroDiario,
+    erroPeriodo: per.status === 'rejected'
+      ? (per.reason && per.reason.message ? per.reason.message : String(per.reason))
+      : null
+  };
 
-  const heroSlot = document.getElementById('hero-slot');
-  if (heroSlot) heroSlot.innerHTML = heroHtml(hero, p, bancoSel ? bancoSel.nome : null);
-
-  const contasSlot = document.getElementById('contas-slot');
-  if (contasSlot) contasSlot.innerHTML = blocoContas(contas);
-
-  const calSlot = document.getElementById('calendario');
-  if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario, bancoSel ? bancoSel.nome : null);
-
-  const mediaSlot = document.getElementById('media-slot');
-  if (mediaSlot) mediaSlot.innerHTML = faixaMedia(despesasHero / Math.max(1, p.dias), p.dias);
-
-  const corpo = document.getElementById('resumo-corpo');
-  if (!corpo) return;
-
-  const partes = [];
-
-  if (per.status === 'rejected') {
-    const msg = per.reason && per.reason.message ? per.reason.message : String(per.reason);
-    partes.push('<div class="aviso aviso--erro">Não foi possível carregar o resumo do período: ' + esc(msg) + '</div>');
-  }
-
-  partes.push(blocoCategorias(categorias, totalCategorias));
-
-  corpo.innerHTML = partes.join('');
+  repintarAgregados();
 
   await renderTransferencias({
     inicio: p.inicio,
