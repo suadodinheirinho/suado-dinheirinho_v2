@@ -1,6 +1,8 @@
 // public/js/transferencias.js
-// Lista de transferências entre contas. Consome app_transferencias_listar via dados.js.
-import { transferenciasListar } from './dados.js';
+// Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
+// Sem agrupamento por data. Mantém o nome do módulo e das exportações
+// para não quebrar o import de resumo.js.
+import { transacoesListar, transacaoAlternarStatus, transacaoExcluir } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 
 /* ==== utilidades ==== */
@@ -78,51 +80,114 @@ const estado = {
   ctx: null,
   itens: [],
   busca: '',
-  origem: '',
-  destino: '',
+  tipo: '',
   status: '',
+  categoria: '',
+  subcategoria: '',
+  responsavel: '',
+  banco: '',
   ordem: 'data-desc',
+  limite: 200,
   carregando: false,
   erro: null,
-  erroCodigo: null
+  erroCodigo: null,
+  ocupado: null
 };
 
 /* ==== normalização ==== */
 
-function lado(t, prefixo) {
-  const bruto = pegar(t, [prefixo + '_nome', prefixo, 'banco_' + prefixo, prefixo + '_banco', prefixo + '_conta'], '');
+function campo(t, chaves, padrao) {
+  const v = pegar(t, chaves, null);
+  if (v !== null && v !== undefined && v !== '') return v;
+  const d = t && t.dados && typeof t.dados === 'object' ? t.dados : null;
+  if (d) {
+    const w = pegar(d, chaves, null);
+    if (w !== null && w !== undefined && w !== '') return w;
+  }
+  return padrao === undefined ? null : padrao;
+}
+
+function chaveTipo(v) {
+  return String(v || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s_-]/g, '');
+}
+
+function tipoDe(v) {
+  const s = chaveTipo(v);
+  if (!s) return 'despesa';
+  if (s.indexOf('transfer') >= 0) return 'transferencia';
+  if (s.indexOf('fatura') >= 0 || s.indexOf('cartao') >= 0 || s.indexOf('pagamentofatura') >= 0) return 'fatura';
+  if (s.indexOf('receita') >= 0 || s.indexOf('entrada') >= 0 || s.indexOf('credito') >= 0) return 'receita';
+  return 'despesa';
+}
+
+function rotuloTipo(tipo) {
+  if (tipo === 'receita') return 'Receita';
+  if (tipo === 'transferencia') return 'Transferência';
+  if (tipo === 'fatura') return 'Fatura';
+  return 'Despesa';
+}
+
+function bancoLado(t, chaves) {
+  const bruto = campo(t, chaves.nome, '');
   let nome = '';
   if (bruto && typeof bruto === 'object') nome = String(pegar(bruto, ['nome', 'name', 'banco'], '') || '');
   else nome = String(bruto || '');
 
   const preset = bancoPreset(nome);
 
-  const logoBruto = pegar(t, [prefixo + '_logo', prefixo + '_logo_url'], '');
-  const iconeBruto = pegar(t, [prefixo + '_icone', prefixo + '_icon'], '');
-  const corBruto = pegar(t, [prefixo + '_cor', prefixo + '_color'], '');
-
   return {
-    id: String(pegar(t, [prefixo + '_id', prefixo + '_banco_id'], '') || ''),
-    nome: nome || '—',
-    logo: caminhoLogo(logoBruto || (preset && preset.logo) || ''),
-    icone: String(iconeBruto || (preset && preset.icone) || ''),
-    cor: String(corBruto || (preset && preset.cor) || '')
+    id: String(campo(t, chaves.id, '') || ''),
+    nome: nome || '',
+    logo: caminhoLogo(campo(t, chaves.logo, '') || (preset && preset.logo) || ''),
+    icone: String(campo(t, chaves.icone, '') || (preset && preset.icone) || ''),
+    cor: String(campo(t, chaves.cor, '') || (preset && preset.cor) || '')
   };
 }
 
+const CHAVES_BANCO = {
+  nome: ['banco_nome', 'banco', 'conta_nome', 'conta', 'banco_origem_nome'],
+  id: ['banco_id', 'conta_id', 'banco_origem_id'],
+  logo: ['banco_logo', 'banco_logo_url', 'conta_logo'],
+  icone: ['banco_icone', 'conta_icone'],
+  cor: ['banco_cor', 'conta_cor']
+};
+
+const CHAVES_DESTINO = {
+  nome: ['banco_destino_nome', 'destino_nome', 'conta_destino_nome', 'banco_destino', 'destino_banco_nome'],
+  id: ['banco_destino_id', 'destino_id', 'conta_destino_id', 'destino_banco_id'],
+  logo: ['banco_destino_logo', 'destino_logo'],
+  icone: ['banco_destino_icone', 'destino_icone'],
+  cor: ['banco_destino_cor', 'destino_cor']
+};
+
 function normalizar(dado) {
-  return lista(dado, ['transferencias', 'itens', 'dados'])
-    .map((t) => ({
-      id: String(pegar(t, ['id', 'transferencia_id', 'uuid'], '') || ''),
-      data: String(pegar(t, ['data', 'data_transferencia', 'dia', 'date'], '')).slice(0, 10),
-      valor: num(pegar(t, ['valor', 'total', 'amount', 'valor_transferido'], 0)),
-      descricao: String(pegar(t, ['descricao', 'historico', 'observacao', 'memo', 'titulo'], '') || ''),
-      categoria: String(pegar(t, ['categoria', 'categoria_nome', 'plano_conta'], '') || ''),
-      status: pegar(t, ['status', 'situacao'], null),
-      origem: lado(t, 'origem'),
-      destino: lado(t, 'destino')
-    }))
-    .filter((t) => t.data)
+  return lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
+    .map((t) => {
+      const tipo = tipoDe(campo(t, ['tipo', 'natureza', 'tipo_transacao'], 'despesa'));
+
+      return {
+        id: String(campo(t, ['id', 'transacao_id', 'uuid'], '') || ''),
+        data: String(campo(t, ['data', 'data_ref', 'data_transacao', 'dia', 'date'], '')).slice(0, 10),
+        descricao: String(campo(t, ['descricao', 'historico', 'titulo', 'observacao'], '') || ''),
+        tipo,
+        status: campo(t, ['status', 'situacao'], null),
+        valor: num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
+        categoria: String(campo(t, ['categoria_text', 'categoria', 'categoria_nome', 'plano_conta'], '') || ''),
+        subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
+        banco: bancoLado(t, CHAVES_BANCO),
+        destino: bancoLado(t, CHAVES_DESTINO),
+        responsavel: {
+          id: String(campo(t, ['responsavel_id', 'usuario_id', 'membro_id'], '') || ''),
+          nome: String(campo(t, ['responsavel_nome', 'usuario_nome', 'membro_nome', 'responsavel'], '') || ''),
+          avatar: String(campo(t, ['responsavel_avatar', 'usuario_avatar', 'avatar_url'], '') || '')
+        }
+      };
+    })
+    .filter((t) => t.id)
     .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 }
 
@@ -132,33 +197,28 @@ function chaveStatus(status) {
   return String(status || '').toLowerCase().replace(/[\s_-]/g, '');
 }
 
-function rotuloStatus(status) {
+function ehRealizado(status) {
   const s = chaveStatus(status);
-  if (!s) return '';
-  if (s.indexOf('conclu') >= 0 || s.indexOf('efetiv') >= 0 || s.indexOf('pago') >= 0) return 'Concluída';
-  if (s.indexOf('pendent') >= 0) return 'Pendente';
-  if (s.indexOf('agendad') >= 0 || s.indexOf('previst') >= 0) return 'Agendada';
-  if (s.indexOf('cancel') >= 0) return 'Cancelada';
-  if (s.indexOf('estorn') >= 0) return 'Estornada';
-  if (s.indexOf('process') >= 0) return 'Processando';
-  return capitalizar(String(status));
+  if (!s) return false;
+  return s.indexOf('conclu') >= 0 || s.indexOf('efetiv') >= 0 ||
+    s.indexOf('pago') >= 0 || s.indexOf('realiz') >= 0;
 }
 
-function pillStatus(status) {
+function rotuloStatus(status) {
   const s = chaveStatus(status);
-  if (!s) return '<span class="pill pill--neutro">—</span>';
-  if (s.indexOf('conclu') >= 0 || s.indexOf('efetiv') >= 0 || s.indexOf('pago') >= 0) {
-    return '<span class="pill pill--ok">' + esc(rotuloStatus(status)) + '</span>';
-  }
-  if (s.indexOf('cancel') >= 0 || s.indexOf('estorn') >= 0) {
-    return '<span class="pill pill--bad">' + esc(rotuloStatus(status)) + '</span>';
-  }
-  return '<span class="pill pill--warn">' + esc(rotuloStatus(status)) + '</span>';
+  if (!s) return '—';
+  if (ehRealizado(status)) return 'Realizado';
+  if (s.indexOf('cancel') >= 0) return 'Cancelado';
+  if (s.indexOf('estorn') >= 0) return 'Estornado';
+  if (s.indexOf('agendad') >= 0) return 'Agendado';
+  if (s.indexOf('pendent') >= 0) return 'Pendente';
+  if (s.indexOf('previst') >= 0) return 'Previsto';
+  return capitalizar(String(status));
 }
 
 /* ==== pedaços ==== */
 
-function avatarHtml(l) {
+function avatarBancoHtml(l) {
   const letra = l.icone || iniciaisDe(l.nome) || '🏦';
   const estilo = l.cor ? ' style="background:' + esc(l.cor) + '"' : '';
   const img = l.logo
@@ -169,125 +229,188 @@ function avatarHtml(l) {
     '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
 }
 
-function ladoHtml(l) {
-  return '<div class="conta-linha">' + avatarHtml(l) +
-    '<span class="conta-nome">' + esc(l.nome) + '</span></div>';
+function avatarPessoaHtml(r) {
+  const letra = iniciaisDe(r.nome) || '👤';
+  const img = r.avatar
+    ? '<img class="conta-avatar__img" src="' + esc(r.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+    : '';
+
+  return '<span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">' +
+    '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
+}
+
+function bancoCelula(t) {
+  if (t.tipo === 'transferencia' && t.destino.nome) {
+    return '<span class="celula-meta lanc-rota">' +
+      esc(t.banco.nome || '—') + ' <span aria-hidden="true">→</span> ' + esc(t.destino.nome) +
+      '</span>';
+  }
+  if (!t.banco.nome) return '';
+  return '<span class="celula-meta">' + esc(t.banco.nome) + '</span>';
+}
+
+function categoriaCelula(t) {
+  if (!t.categoria) {
+    return '<span class="celula-meta">' + esc(rotuloTipo(t.tipo)) + '</span>';
+  }
+
+  const rotulo = rotuloCategoria(t.categoria);
+  const icone = iconeCategoria(t.categoria);
+  const sub = t.subcategoria ? rotuloCategoria(t.subcategoria) : '';
+
+  return '<span class="celula-titulo lanc-cat">' +
+    '<span class="lanc-cat__icone" aria-hidden="true">' + esc(icone) + '</span>' +
+    esc(rotulo) + '</span>' +
+    '<span class="celula-meta">' + esc(sub || rotuloTipo(t.tipo)) + '</span>';
+}
+
+function valorCelula(t) {
+  const v = Math.abs(t.valor);
+  if (t.tipo === 'receita') return '<span class="lanc-valor lanc-valor--pos">+ ' + brl(v) + '</span>';
+  if (t.tipo === 'transferencia') return '<span class="lanc-valor lanc-valor--neutro">' + brl(v) + '</span>';
+  return '<span class="lanc-valor lanc-valor--neg">- ' + brl(v) + '</span>';
 }
 
 function linhaHtml(t) {
-  const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
-  const meta = rotulo
-    ? '<span class="celula-meta">' + esc(iconeCategoria(t.categoria) + ' ' + rotulo) + '</span>'
-    : '';
+  const marcado = ehRealizado(t.status);
+  const ocupado = estado.ocupado === t.id;
 
   return `
-    <tr>
-      <td>${ladoHtml(t.origem)}</td>
-      <td>${ladoHtml(t.destino)}</td>
-      <td>
-        <span class="celula-titulo">${esc(t.descricao || 'Transferência')}</span>
-        ${meta}
+    <tr data-linha="${esc(t.id)}"${ocupado ? ' class="lanc-linha--ocupada"' : ''}>
+      <td class="col-status">
+        <button class="switch" type="button" role="switch"
+          aria-checked="${marcado}" data-acao="status" data-id="${esc(t.id)}"
+          title="${marcado ? 'Marcar como previsto' : 'Marcar como realizado'}"
+          aria-label="${marcado ? 'Marcar como previsto' : 'Marcar como realizado'}"
+          ${ocupado ? 'disabled' : ''}>
+          <span class="switch__bolinha"></span>
+        </button>
       </td>
-      <td class="num transf-valor">${brl(t.valor)}</td>
-      <td>${pillStatus(t.status)}</td>
-      <td class="transf-acao">
-        <button class="btn-mini" type="button" data-transf="${esc(t.id)}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
-          Detalhes
+      <td class="col-data">${esc(brDataCurta(t.data) || '—')}</td>
+      <td class="col-desc">
+        <span class="celula-titulo">${esc(t.descricao || rotuloTipo(t.tipo))}</span>
+        ${bancoCelula(t)}
+      </td>
+      <td class="col-cat">${categoriaCelula(t)}</td>
+      <td class="col-resp">
+        <div class="conta-linha">
+          ${avatarPessoaHtml(t.responsavel)}
+          <span class="conta-nome">${esc(t.responsavel.nome || '—')}</span>
+        </div>
+      </td>
+      <td class="num col-valor">${valorCelula(t)}</td>
+      <td class="col-acoes">
+        <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" title="Editar" aria-label="Editar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
+        </button>
+        <button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="${esc(t.id)}" title="Excluir" aria-label="Excluir">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>
         </button>
       </td>
     </tr>`;
 }
 
-function cardDia(dia, itens) {
-  const total = itens.reduce((s, t) => s + t.valor, 0);
-  return `
-    <article class="transf-card">
-      <header class="transf-card__topo">
-        <div class="transf-card__cabeca">
-          <h3 class="transf-card__titulo">${esc(dataLonga(dia))}</h3>
-          <p class="transf-card__meta">${itens.length} ${itens.length === 1 ? 'transferência' : 'transferências'}</p>
-        </div>
-        <span class="pill pill--neutro">Total ${brl(total)}</span>
-      </header>
-      <div class="tabela-wrap">
-        <table class="transf-tabela">
-          <thead>
-            <tr>
-              <th>Origem</th>
-              <th>Destino</th>
-              <th>Descrição</th>
-              <th class="num">Valor</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>${itens.map(linhaHtml).join('')}</tbody>
-        </table>
-      </div>
-    </article>`;
-}
-
 function shellHtml() {
   return `
-    <div class="transf-topo">
+    <div class="lanc-topo">
       <div class="transf-card__cabeca">
-        <p class="eyebrow">Transferências</p>
-        <h2 class="transf-titulo">Movimentações entre contas</h2>
+        <p class="eyebrow">Lançamentos</p>
+        <h2 class="lanc-titulo">Transações, transferências e faturas</h2>
       </div>
       <div class="transf-topo__pills">
-        <span class="pill pill--neutro" id="transf-contagem">—</span>
-        <span class="pill pill--ok" id="transf-total">—</span>
+        <span class="pill pill--neutro" id="lanc-contagem">—</span>
+        <span class="pill pill--ok" id="lanc-total">—</span>
       </div>
     </div>
     <div class="filtros-barra">
       <label class="busca">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input type="search" data-transf-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
+        <input type="search" data-lanc-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
       </label>
       <label class="campo campo--inline">
-        <span class="campo__rotulo">Origem</span>
-        <select data-transf-origem><option value="">Todas as origens</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Destino</span>
-        <select data-transf-destino><option value="">Todos os destinos</option></select>
+        <span class="campo__rotulo">Tipo</span>
+        <select data-lanc-tipo>
+          <option value="">Todos os tipos</option>
+          <option value="receita">Receitas</option>
+          <option value="despesa">Despesas</option>
+          <option value="transferencia">Transferências</option>
+          <option value="fatura">Faturas</option>
+        </select>
       </label>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Status</span>
-        <select data-transf-status><option value="">Todos os status</option></select>
+        <select data-lanc-status><option value="">Todos os status</option></select>
+      </label>
+      <label class="campo campo--inline">
+        <span class="campo__rotulo">Categoria</span>
+        <select data-lanc-categoria><option value="">Todas as categorias</option></select>
+      </label>
+      <label class="campo campo--inline">
+        <span class="campo__rotulo">Subcategoria</span>
+        <select data-lanc-subcategoria><option value="">Todas as subcategorias</option></select>
+      </label>
+      <label class="campo campo--inline">
+        <span class="campo__rotulo">Responsável</span>
+        <select data-lanc-responsavel><option value="">Todos</option></select>
+      </label>
+      <label class="campo campo--inline">
+        <span class="campo__rotulo">Conta</span>
+        <select data-lanc-banco><option value="">Todas as contas</option></select>
       </label>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Ordenar</span>
-        <select data-transf-ordem>
+        <select data-lanc-ordem>
           <option value="data-desc">Data (mais recente)</option>
           <option value="data-asc">Data (mais antiga)</option>
           <option value="valor-desc">Valor (maior)</option>
           <option value="valor-asc">Valor (menor)</option>
         </select>
       </label>
-      <button class="btn-limpar" type="button" data-transf-limpar>Limpar filtros</button>
+      <button class="btn-limpar" type="button" data-lanc-limpar>Limpar filtros</button>
     </div>
-    <div id="transf-lista"></div>`;
+    <div class="lanc-bloco">
+      <div class="tabela-wrap">
+        <table class="lanc-tabela">
+          <thead>
+            <tr>
+              <th class="col-status">Status</th>
+              <th class="col-data">Data</th>
+              <th class="col-desc">Descrição</th>
+              <th class="col-cat">Categoria</th>
+              <th class="col-resp">Responsável</th>
+              <th class="num col-valor">Valor</th>
+              <th class="col-acoes"></th>
+            </tr>
+          </thead>
+          <tbody id="lanc-corpo"></tbody>
+        </table>
+      </div>
+      <div id="lanc-rodape" class="lanc-rodape"></div>
+    </div>`;
 }
 
 /* ==== filtros ==== */
 
 function filtrar() {
   const termo = estado.busca.trim().toLowerCase();
-  const alvoStatus = chaveStatus(estado.status);
 
   const saida = estado.itens.filter((t) => {
-    if (estado.origem && t.origem.id !== estado.origem) return false;
-    if (estado.destino && t.destino.id !== estado.destino) return false;
-    if (alvoStatus && chaveStatus(t.status) !== alvoStatus) return false;
+    if (estado.tipo && t.tipo !== estado.tipo) return false;
+    if (estado.status && chaveStatus(t.status) !== chaveStatus(estado.status)) return false;
+    if (estado.categoria && t.categoria !== estado.categoria) return false;
+    if (estado.subcategoria && t.subcategoria !== estado.subcategoria) return false;
+    if (estado.responsavel && t.responsavel.id !== estado.responsavel) return false;
+    if (estado.banco && t.banco.id !== estado.banco && t.destino.id !== estado.banco) return false;
     if (!termo) return true;
 
     const texto = [
       t.descricao,
       rotuloCategoria(t.categoria),
-      t.origem.nome,
+      rotuloCategoria(t.subcategoria),
+      rotuloTipo(t.tipo),
+      t.banco.nome,
       t.destino.nome,
+      t.responsavel.nome,
       brl(t.valor),
       String(t.valor).replace('.', ','),
       brDataCurta(t.data)
@@ -304,91 +427,114 @@ function filtrar() {
   return saida;
 }
 
-function opcoesDe(campo) {
-  const vistos = [];
-  estado.itens.forEach((t) => {
-    const lado = t[campo];
-    if (!lado || !lado.id) return;
-    if (vistos.some((v) => v.id === lado.id)) return;
-    vistos.push({ id: lado.id, nome: lado.nome });
-  });
-  return vistos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+function preencherSelect(seletor, rotuloVazio, opcoes, valorAtual) {
+  const el = document.querySelector(seletor);
+  if (!el) return;
+
+  el.innerHTML = ['<option value="">' + esc(rotuloVazio) + '</option>']
+    .concat(opcoes.map((o) =>
+      '<option value="' + esc(o.valor) + '">' + esc(o.rotulo) + '</option>'))
+    .join('');
+
+  el.value = valorAtual;
 }
 
 function atualizarOpcoes() {
-  const origens = document.querySelector('[data-transf-origem]');
-  if (origens) {
-    origens.innerHTML = ['<option value="">Todas as origens</option>']
-      .concat(opcoesDe('origem').map((o) =>
-        '<option value="' + esc(o.id) + '">' + esc(o.nome) + '</option>'))
-      .join('');
-    origens.value = estado.origem;
-  }
-
-  const destinos = document.querySelector('[data-transf-destino]');
-  if (destinos) {
-    destinos.innerHTML = ['<option value="">Todos os destinos</option>']
-      .concat(opcoesDe('destino').map((o) =>
-        '<option value="' + esc(o.id) + '">' + esc(o.nome) + '</option>'))
-      .join('');
-    destinos.value = estado.destino;
-  }
-
-  const status = document.querySelector('[data-transf-status]');
-  if (status) {
-    const vistos = [];
+  const vistos = (campo) => {
+    const out = [];
     estado.itens.forEach((t) => {
-      const bruto = String(t.status || '').trim();
-      if (!bruto) return;
-      if (vistos.indexOf(bruto) < 0) vistos.push(bruto);
+      const item = campo(t);
+      if (!item || !item.valor) return;
+      if (out.some((o) => o.valor === item.valor)) return;
+      out.push(item);
     });
+    return out.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+  };
 
-    status.innerHTML = ['<option value="">Todos os status</option>']
-      .concat(vistos.map((s) => '<option value="' + esc(s) + '">' + esc(rotuloStatus(s)) + '</option>'))
-      .join('');
-    status.value = estado.status;
-  }
+  preencherSelect('[data-lanc-status]', 'Todos os status',
+    vistos((t) => (t.status ? { valor: String(t.status), rotulo: rotuloStatus(t.status) } : null)),
+    estado.status);
+
+  preencherSelect('[data-lanc-categoria]', 'Todas as categorias',
+    vistos((t) => (t.categoria ? { valor: t.categoria, rotulo: rotuloCategoria(t.categoria) } : null)),
+    estado.categoria);
+
+  const subs = estado.categoria
+    ? estado.itens.filter((t) => t.categoria === estado.categoria)
+    : estado.itens;
+
+  const listaSubs = [];
+  subs.forEach((t) => {
+    if (!t.subcategoria) return;
+    if (listaSubs.some((o) => o.valor === t.subcategoria)) return;
+    listaSubs.push({ valor: t.subcategoria, rotulo: rotuloCategoria(t.subcategoria) });
+  });
+  listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+
+  preencherSelect('[data-lanc-subcategoria]', 'Todas as subcategorias', listaSubs, estado.subcategoria);
+
+  preencherSelect('[data-lanc-responsavel]', 'Todos',
+    vistos((t) => (t.responsavel.id ? { valor: t.responsavel.id, rotulo: t.responsavel.nome || 'Sem nome' } : null)),
+    estado.responsavel);
+
+  const contas = [];
+  estado.itens.forEach((t) => {
+    [t.banco, t.destino].forEach((b) => {
+      if (!b || !b.id) return;
+      if (contas.some((o) => o.valor === b.id)) return;
+      contas.push({ valor: b.id, rotulo: b.nome || 'Conta' });
+    });
+  });
+  contas.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+
+  preencherSelect('[data-lanc-banco]', 'Todas as contas', contas, estado.banco);
 }
 
 function atualizarContagem(itens) {
-  const el = document.getElementById('transf-contagem');
+  const el = document.getElementById('lanc-contagem');
   if (el) {
     const n = itens.length;
-    el.textContent = n + (n === 1 ? ' transferência' : ' transferências');
+    el.textContent = n + (n === 1 ? ' lançamento' : ' lançamentos');
   }
 
-  const total = document.getElementById('transf-total');
+  const total = document.getElementById('lanc-total');
   if (total) {
-    total.textContent = brl(itens.reduce((s, t) => s + t.valor, 0));
+    const saldo = itens.reduce((s, t) => {
+      if (t.tipo === 'receita') return s + t.valor;
+      if (t.tipo === 'transferencia') return s;
+      return s - t.valor;
+    }, 0);
+    total.textContent = brl(saldo);
   }
 }
 
-function pintarLista() {
-  const alvo = document.getElementById('transf-lista');
-  if (!alvo) return;
+function pintarTabela() {
+  const corpo = document.getElementById('lanc-corpo');
+  const rodape = document.getElementById('lanc-rodape');
+  if (!corpo || !rodape) return;
 
   atualizarOpcoes();
 
   if (estado.carregando) {
-    alvo.innerHTML = '<p class="carregando">Carregando…</p>';
+    corpo.innerHTML = '<tr><td colspan="7" class="lanc-vazio">Carregando…</td></tr>';
+    rodape.innerHTML = '';
     atualizarContagem([]);
     return;
   }
 
   if (estado.erro) {
     const ausente = estado.erroCodigo === 'rpc-ausente';
-
-    alvo.innerHTML = `
-      <div class="aviso aviso--erro">
-        <p class="aviso__titulo">${ausente
-          ? 'A RPC de transferências não está disponível'
-          : 'Não foi possível carregar as transferências'}</p>
-        <p class="aviso__texto">${ausente
-          ? 'O banco não expõe <code>app_transferencias_listar</code> no schema cache do PostgREST. Enquanto a função não existir, ou enquanto o cache não for recarregado, este bloco fica sem dados.'
-          : esc(estado.erro)}</p>
-        ${ausente ? '<p class="aviso__codigo">' + esc(estado.erro) + '</p>' : ''}
-      </div>`;
-
+    corpo.innerHTML = '<tr><td colspan="7" class="lanc-vazio">' +
+      '<div class="aviso aviso--erro">' +
+      '<p class="aviso__titulo">' + (ausente
+        ? 'A RPC de lançamentos não está disponível'
+        : 'Não foi possível carregar os lançamentos') + '</p>' +
+      '<p class="aviso__texto">' + (ausente
+        ? 'O banco não expõe <code>web_listar_transacoes</code> no schema cache do PostgREST.'
+        : esc(estado.erro)) + '</p>' +
+      (ausente ? '<p class="aviso__codigo">' + esc(estado.erro) + '</p>' : '') +
+      '</div></td></tr>';
+    rodape.innerHTML = '';
     atualizarContagem([]);
     return;
   }
@@ -397,50 +543,71 @@ function pintarLista() {
   atualizarContagem(itens);
 
   if (!itens.length) {
-    const temFiltro = Boolean(estado.busca.trim() || estado.origem || estado.destino || estado.status);
-    alvo.innerHTML = `
-      <div class="vazio">
-        <p class="vazio__titulo">${temFiltro ? 'Nenhuma transferência com esses filtros' : 'Nenhuma transferência no período'}</p>
-        <p class="vazio__texto">${temFiltro
-          ? 'Ajuste a busca, a origem, o destino ou o status para ver outros lançamentos.'
-          : 'Quando houver movimentação entre contas, ela aparece aqui agrupada por dia.'}</p>
-      </div>`;
+    const temFiltro = Boolean(estado.busca.trim() || estado.tipo || estado.status ||
+      estado.categoria || estado.subcategoria || estado.responsavel || estado.banco);
+
+    corpo.innerHTML = '<tr><td colspan="7" class="lanc-vazio">' +
+      '<p class="vazio__titulo">' + (temFiltro
+        ? 'Nenhum lançamento com esses filtros'
+        : 'Nenhum lançamento no período') + '</p>' +
+      '<p class="vazio__texto">' + (temFiltro
+        ? 'Ajuste a busca, o tipo, a categoria ou a conta para ver outros lançamentos.'
+        : 'Quando houver movimentação, ela aparece aqui em uma única lista.') + '</p>' +
+      '</td></tr>';
+    rodape.innerHTML = '';
     return;
   }
 
-  const mapa = new Map();
-  itens.forEach((t) => {
-    if (!mapa.has(t.data)) mapa.set(t.data, []);
-    mapa.get(t.data).push(t);
-  });
+  corpo.innerHTML = itens.map(linhaHtml).join('');
 
-  alvo.innerHTML = [...mapa.entries()].map(([dia, doDia]) => cardDia(dia, doDia)).join('');
+  const saldo = itens.reduce((s, t) => {
+    if (t.tipo === 'receita') return s + t.valor;
+    if (t.tipo === 'transferencia') return s;
+    return s - t.valor;
+  }, 0);
+
+  const podeMais = estado.itens.length >= estado.limite;
+
+  rodape.innerHTML = `
+    <span class="lanc-rodape__meta">${itens.length} de ${estado.itens.length} lançamentos</span>
+    <span class="lanc-rodape__saldo ${saldo < 0 ? 'valor-neg' : 'valor-pos'}">${brl(saldo)}</span>
+    ${podeMais ? '<button class="btn-mini" type="button" data-lanc-mais>Carregar mais</button>' : ''}`;
 }
 
 /* ==== detalhe ==== */
 
 function detalheHtml(t) {
   const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
+  const sub = t.subcategoria ? rotuloCategoria(t.subcategoria) : '';
 
   return `
     <div class="dia-kpis">
-      <div><span>Valor</span><strong>${brl(t.valor)}</strong></div>
-      <div><span>Status</span><strong>${esc(rotuloStatus(t.status) || '—')}</strong></div>
-      <div><span>Data</span><strong>${esc(brDataCurta(t.data))}</strong></div>
-    </div>
-
-    <div class="transf-rota">
-      ${ladoHtml(t.origem)}
-      <span class="transf-rota__seta" aria-hidden="true">→</span>
-      ${ladoHtml(t.destino)}
+      <div><span>Valor</span><strong>${valorCelula(t)}</strong></div>
+      <div><span>Status</span><strong>${esc(rotuloStatus(t.status))}</strong></div>
+      <div><span>Data</span><strong>${esc(brDataCurta(t.data) || '—')}</strong></div>
     </div>
 
     <div class="dia-secao">
       <div class="dia-secao__topo">
         <span class="dia-secao__titulo">Descrição</span>
+        <span class="dia-secao__meta">${esc(rotuloTipo(t.tipo))}</span>
       </div>
       <p class="transf-detalhe__texto">${esc(t.descricao || 'Sem descrição')}</p>
-      ${rotulo ? '<p class="transf-detalhe__meta">' + esc(iconeCategoria(t.categoria) + ' ' + rotulo) + '</p>' : ''}
+      ${rotulo ? '<p class="transf-detalhe__meta">' + esc(iconeCategoria(t.categoria) + ' ' + rotulo + (sub ? ' › ' + sub : '')) + '</p>' : ''}
+    </div>
+
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Conta</span>
+      </div>
+      <div class="conta-linha">
+        ${avatarBancoHtml(t.banco)}
+        <span class="conta-nome">${esc(t.banco.nome || '—')}</span>
+        ${t.tipo === 'transferencia' && t.destino.nome
+          ? '<span class="transf-rota__seta" aria-hidden="true">→</span>' + avatarBancoHtml(t.destino) +
+            '<span class="conta-nome">' + esc(t.destino.nome) + '</span>'
+          : ''}
+      </div>
     </div>`;
 }
 
@@ -457,7 +624,7 @@ function modalShell() {
     <div class="dia-modal__painel" role="dialog" aria-modal="true" aria-labelledby="transf-modal-titulo">
       <header class="dia-modal__topo">
         <div class="dia-modal__cabeca">
-          <p class="eyebrow" id="transf-modal-titulo">Detalhe da transferência</p>
+          <p class="eyebrow" id="transf-modal-titulo">Detalhe do lançamento</p>
           <p class="dia-modal__data" data-transf-data></p>
         </div>
         <button class="btn-icone" type="button" data-fechar-transf aria-label="Fechar">
@@ -499,68 +666,121 @@ function abrirDetalhe(id) {
 
 /* ==== controles ==== */
 
+async function alternarStatus(id) {
+  const t = estado.itens.find((i) => i.id === id);
+  if (!t || estado.ocupado) return;
+
+  const anterior = t.status;
+  estado.ocupado = id;
+  t.status = ehRealizado(anterior) ? 'previsto' : 'realizado';
+  pintarTabela();
+
+  try {
+    await transacaoAlternarStatus(id);
+    estado.erro = null;
+  } catch (e) {
+    t.status = anterior;
+    estado.erro = e && e.message ? e.message : String(e);
+    estado.erroCodigo = ehRpcAusente(estado.erro) ? 'rpc-ausente' : 'generico';
+  } finally {
+    estado.ocupado = null;
+    pintarTabela();
+  }
+}
+
+async function excluir(id) {
+  const t = estado.itens.find((i) => i.id === id);
+  if (!t || estado.ocupado) return;
+
+  const nome = t.descricao || rotuloTipo(t.tipo);
+  if (!window.confirm('Excluir "' + nome + '"? Esta ação não pode ser desfeita.')) return;
+
+  estado.ocupado = id;
+  pintarTabela();
+
+  try {
+    await transacaoExcluir(id);
+    estado.itens = estado.itens.filter((i) => i.id !== id);
+    estado.erro = null;
+    estado.erroCodigo = null;
+  } catch (e) {
+    estado.erro = e && e.message ? e.message : String(e);
+    estado.erroCodigo = ehRpcAusente(estado.erro) ? 'rpc-ausente' : 'generico';
+  } finally {
+    estado.ocupado = null;
+    pintarTabela();
+  }
+}
+
 function ligar(slot) {
   slot.addEventListener('input', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
-    if (!alvo || !alvo.matches('[data-transf-busca]')) return;
+    if (!alvo || !alvo.matches('[data-lanc-busca]')) return;
     estado.busca = alvo.value;
-    pintarLista();
+    pintarTabela();
   });
 
   slot.addEventListener('change', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.matches('[data-transf-origem]')) {
-      estado.origem = alvo.value;
-      pintarLista();
+    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; pintarTabela(); return; }
+
+    if (alvo.matches('[data-lanc-categoria]')) {
+      estado.categoria = alvo.value;
+      estado.subcategoria = '';
+      pintarTabela();
       return;
     }
 
-    if (alvo.matches('[data-transf-destino]')) {
-      estado.destino = alvo.value;
-      pintarLista();
-      return;
-    }
-
-    if (alvo.matches('[data-transf-status]')) {
-      estado.status = alvo.value;
-      pintarLista();
-      return;
-    }
-
-    if (alvo.matches('[data-transf-ordem]')) {
-      estado.ordem = alvo.value;
-      pintarLista();
-    }
+    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-banco]')) { estado.banco = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; pintarTabela(); }
   });
 
   slot.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.closest('[data-transf-limpar]')) {
+    if (alvo.closest('[data-lanc-limpar]')) {
       ev.preventDefault();
       estado.busca = '';
-      estado.origem = '';
-      estado.destino = '';
+      estado.tipo = '';
       estado.status = '';
+      estado.categoria = '';
+      estado.subcategoria = '';
+      estado.responsavel = '';
+      estado.banco = '';
       estado.ordem = 'data-desc';
 
-      const busca = slot.querySelector('[data-transf-busca]');
+      const busca = slot.querySelector('[data-lanc-busca]');
       if (busca) busca.value = '';
-      const ordem = slot.querySelector('[data-transf-ordem]');
+      const ordem = slot.querySelector('[data-lanc-ordem]');
       if (ordem) ordem.value = 'data-desc';
 
-      pintarLista();
+      pintarTabela();
       return;
     }
 
-    const btn = alvo.closest('[data-transf]');
+    if (alvo.closest('[data-lanc-mais]')) {
+      ev.preventDefault();
+      estado.limite += 200;
+      renderTransferencias(estado.ctx);
+      return;
+    }
+
+    const btn = alvo.closest('[data-acao]');
     if (!btn) return;
 
     ev.preventDefault();
-    abrirDetalhe(btn.dataset.transf);
+    const id = btn.dataset.id;
+    const acao = btn.dataset.acao;
+
+    if (acao === 'status') alternarStatus(id);
+    else if (acao === 'excluir') excluir(id);
+    else if (acao === 'editar') abrirDetalhe(id);
   });
 }
 
@@ -574,19 +794,24 @@ export async function renderTransferencias(ctx) {
   estado.carregando = true;
   estado.erro = null;
   estado.erroCodigo = null;
-  estado.itens = [];
 
   slot.innerHTML = shellHtml();
   ligar(slot);
 
-  const ordemSel = slot.querySelector('[data-transf-ordem]');
+  const ordemSel = slot.querySelector('[data-lanc-ordem]');
   if (ordemSel) ordemSel.value = estado.ordem;
 
-  pintarLista();
+  pintarTabela();
 
   try {
-    const dado = await transferenciasListar(ctx.inicio, ctx.fim, ctx.bancoId);
+    const dado = await transacoesListar(ctx.inicio, ctx.fim, {
+      banco: ctx.bancoId,
+      limit: estado.limite,
+      offset: 0
+    });
+
     if (estado.ctx !== ctx) return;
+
     estado.itens = normalizar(dado);
     estado.erro = null;
     estado.erroCodigo = null;
@@ -599,5 +824,5 @@ export async function renderTransferencias(ctx) {
   }
 
   estado.carregando = false;
-  pintarLista();
+  pintarTabela();
 }

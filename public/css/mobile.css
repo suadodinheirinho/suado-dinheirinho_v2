@@ -198,3 +198,35 @@ Overrides mobile. Carregar DEPOIS de web.css.
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 720px) {
+  .lanc-titulo {
+    font-size: 16px;
+  }
+
+  .lanc-tabela thead {
+    display: none;
+  }
+
+  .lanc-tabela tbody td {
+    padding: 8px 10px;
+  }
+
+  .col-cat,
+  .col-resp {
+    display: none;
+  }
+
+  .col-acoes {
+    width: 64px;
+  }
+
+  .btn-acao {
+    width: 26px;
+    height: 26px;
+  }
+
+  .lanc-rodape {
+    padding: 8px 10px;
+  }
+}

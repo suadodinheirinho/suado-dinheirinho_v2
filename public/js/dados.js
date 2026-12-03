@@ -39,12 +39,6 @@ function extrairLista(dado) {
 }
 
 function paraTransferencia(t) {
-  const origemId = primeira(t, ['banco_id', 'conta_id', 'origem_id', 'banco_origem_id']);
-  const origemNome = primeira(t, ['banco_nome', 'banco', 'conta_nome', 'origem_nome', 'banco_origem_nome']);
-
-  const destinoId = primeira(t, ['banco_destino_id', 'destino_id', 'conta_destino_id', 'destino_banco_id']);
-  const destinoNome = primeira(t, ['banco_destino_nome', 'destino_nome', 'conta_destino_nome', 'banco_destino', 'destino_banco_nome']);
-
   return {
     id: primeira(t, ['id', 'transacao_id', 'transferencia_id']),
     data: String(primeira(t, ['data', 'data_ref', 'data_transferencia', 'dia']) || '').slice(0, 10),
@@ -53,14 +47,14 @@ function paraTransferencia(t) {
     categoria: primeira(t, ['categoria_text', 'categoria', 'categoria_nome']),
     status: primeira(t, ['status', 'situacao']),
 
-    origem_id: origemId,
-    origem_nome: origemNome,
+    origem_id: primeira(t, ['banco_id', 'conta_id', 'origem_id', 'banco_origem_id']),
+    origem_nome: primeira(t, ['banco_nome', 'banco', 'conta_nome', 'origem_nome', 'banco_origem_nome']),
     origem_logo: primeira(t, ['banco_logo', 'origem_logo']),
     origem_icone: primeira(t, ['banco_icone', 'origem_icone']),
     origem_cor: primeira(t, ['banco_cor', 'origem_cor']),
 
-    destino_id: destinoId,
-    destino_nome: destinoNome,
+    destino_id: primeira(t, ['banco_destino_id', 'destino_id', 'conta_destino_id', 'destino_banco_id']),
+    destino_nome: primeira(t, ['banco_destino_nome', 'destino_nome', 'conta_destino_nome', 'banco_destino', 'destino_banco_nome']),
     destino_logo: primeira(t, ['banco_destino_logo', 'destino_logo']),
     destino_icone: primeira(t, ['banco_destino_icone', 'destino_icone']),
     destino_cor: primeira(t, ['banco_destino_cor', 'destino_cor'])
@@ -80,13 +74,30 @@ export const resumoDiaDetalhe = (dia, bancoId = null) =>
 export const contasSaldos = () => chamar('app_contas_saldos');
 export const cartoesUso = () => chamar('app_cartoes_uso');
 
-export const webListarTransacoes = (inicio, fim, extra = {}) =>
-  chamar('web_listar_transacoes', Object.assign({
+export const transacoesListar = (inicio, fim, filtros = {}) =>
+  chamar('web_listar_transacoes', {
     p_inicio: inicio,
     p_fim: fim,
-    p_limit: 500,
-    p_offset: 0
-  }, extra));
+    p_tipo: filtros.tipo || null,
+    p_status: filtros.status || null,
+    p_categoria: filtros.categoria || null,
+    p_subcategoria: filtros.subcategoria || null,
+    p_responsavel: idOuNulo(filtros.responsavel),
+    p_banco: idOuNulo(filtros.banco),
+    p_descricao: filtros.descricao || null,
+    p_limit: filtros.limit || 200,
+    p_offset: filtros.offset || 0
+  });
+
+export const transacaoObter = (id) => chamar('web_obter_transacao', { p_id: Number(id) });
+
+export const transacaoSalvar = (id, dados) =>
+  chamar('web_salvar_transacao', { p_id: id ? Number(id) : null, p_dados: dados });
+
+export const transacaoAlternarStatus = (id) =>
+  chamar('web_alternar_status_transacao', { p_id: Number(id) });
+
+export const transacaoExcluir = (id) => chamar('web_excluir_transacao', { p_id: Number(id) });
 
 export async function transferenciasListar(inicio, fim, bancoId = null) {
   try {
@@ -114,18 +125,3 @@ export async function transferenciasListar(inicio, fim, bancoId = null) {
 
 export const casaNome = () => chamar('app_casa_nome');
 export const atualizarCasaNome = (nome) => chamar('app_atualizar_casa_nome', { p_nome: nome });
-
-export const transacoesListar = (inicio, fim, filtros = {}) =>
-  chamar('web_listar_transacoes', {
-    p_inicio: inicio,
-    p_fim: fim,
-    p_tipo: filtros.tipo || null,
-    p_status: filtros.status || null,
-    p_categoria: filtros.categoria || null,
-    p_subcategoria: filtros.subcategoria || null,
-    p_responsavel: idOuNulo(filtros.responsavel),
-    p_banco: idOuNulo(filtros.banco),
-    p_descricao: filtros.descricao || null,
-    p_limit: filtros.limit || 50,
-    p_offset: filtros.offset || 0
-  });
