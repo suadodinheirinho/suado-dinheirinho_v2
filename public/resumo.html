@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#14284B">
+  <title>Suado Dinheirinho — Resumo</title>
+  <link rel="stylesheet" href="css/estilo.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+  <header class="topo">
+    <a class="marca" href="resumo.html">Suado <span>Dinheirinho</span></a>
+
+    <div class="topo__acoes">
+      <span class="za-user">
+        <img id="avatar" class="za-foto" alt="" hidden referrerpolicy="no-referrer">
+        <span id="avatar-inicial" class="za-foto" style="display:grid;place-items:center;font-size:10px;font-weight:700;background:var(--azul-suave);color:var(--azul-escuro)">?</span>
+        <span id="nome-usuario" class="za-nome">…</span>
+      </span>
+      <button type="button" id="btn-sair" class="za-sair">Sair</button>
+    </div>
+  </header>
+
+  <main class="pagina">
+
+    <p class="eyebrow">Resumo</p>
+    <h1 class="titulo titulo--menor" id="titulo-periodo">Carregando…</h1>
+    <p class="sub" id="sub-periodo"></p>
+
+    <div class="trilho" id="trilho" role="group" aria-label="Período"></div>
+
+    <div class="navegador">
+      <button type="button" class="navegador__seta" id="btn-anterior" aria-label="Período anterior">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      </button>
+
+      <div class="navegador__centro">
+        <span class="navegador__rotulo" id="rotulo-periodo">—</span>
+        <span class="navegador__sub" id="rotulo-intervalo">—</span>
+      </div>
+
+      <button type="button" class="navegador__seta" id="btn-proximo" aria-label="Próximo período">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </button>
+    </div>
+
+    <button type="button" class="navegador__hoje" id="btn-hoje" hidden>Voltar para o período atual</button>
+
+    <div class="livre" id="livre" hidden>
+      <div class="campo">
+        <label for="livre-de">De</label>
+        <input type="date" id="livre-de">
+      </div>
+      <div class="campo">
+        <label for="livre-ate">Até</label>
+        <input type="date" id="livre-ate">
+      </div>
+    </div>
+
+    <div class="resumo-painel" id="kpis">
+      <div>
+        <span class="rotulo">Receitas</span>
+        <span class="valor receita" id="kpi-receitas">R$ 0,00</span>
+      </div>
+      <div>
+        <span class="rotulo">Despesas</span>
+        <span class="valor despesa" id="kpi-despesas">R$ 0,00</span>
+      </div>
+      <div>
+        <span class="rotulo">Saldo</span>
+        <span class="valor saldo" id="kpi-saldo">R$ 0,00</span>
+      </div>
+      <div>
+        <span class="rotulo">Faturas</span>
+        <span class="valor" id="kpi-faturas">R$ 0,00</span>
+      </div>
+    </div>
+
+    <div class="secao-topo">
+      <h2>Lançamentos do período</h2>
+      <span class="contagem" id="contagem-lancamentos">0</span>
+    </div>
+
+    <div class="vazio" id="vazio-lancamentos">
+      <p class="vazio__titulo">Nenhum lançamento neste período</p>
+      <p class="vazio__texto">O módulo de transações entra no próximo passo da migração.</p>
+    </div>
+
+    <div class="aviso" id="aviso" hidden></div>
+
+  </main>
+
+  <footer class="rodape">
+    Suado Dinheirinho &copy; <span id="ano"></span> — Gestão Compartilhada
+  </footer>
+
+  <script type="module" src="js/resumo.js"></script>
+</body>
+</html>
