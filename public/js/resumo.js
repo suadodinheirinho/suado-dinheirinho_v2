@@ -8,7 +8,13 @@ import {
   resumoDiaDetalhe,
   contasSaldos
 } from './dados.js';
-import { renderTransferencias, fecharDetalhe } from './transferencias.js';
+import {
+  renderTransferencias,
+  fecharDetalhe,
+  filtrosLancamentosHtml,
+  ligarFiltrosLancamentos,
+  definirBancoFiltro
+} from './transferencias.js';
 import { renderTransacoes, fecharDetalheTransacao } from './transacoes.js';
 import { caminhoLogo, iconeCategoria, rotuloCategoria, preCarregarPresets } from './presets.js';
 
@@ -926,6 +932,7 @@ function ligarControles() {
 
     if (alvo.matches('[data-banco]')) {
       estado.bancoId = alvo.value || null;
+      definirBancoFiltro(estado.bancoId);
       renderizar();
       return;
     }
@@ -1020,6 +1027,7 @@ export async function renderizar() {
       <p class="eyebrow">Resumo</p>
       <h1 class="titulo">Resumo</h1>
       <p class="sub">O que entrou, o que saiu e o que sobrou na casa neste período.</p>
+      <div id="lanc-filtros" class="filtros filtros--pagina">${filtrosLancamentosHtml()}</div>
       <div class="resumo-topo">
         <div class="filtros">
           ${bancoHtml()}
@@ -1039,6 +1047,13 @@ export async function renderizar() {
     </section>`;
 
   ligarControles();
+
+  ligarFiltrosLancamentos(document.getElementById('lanc-filtros'), {
+    onBanco: (id) => {
+      estado.bancoId = id || null;
+      renderizar();
+    }
+  });
 
   const [per, cat, dia, cts] = await Promise.allSettled([
     resumoPeriodo(p.inicio, p.fim),

@@ -1,6 +1,7 @@
 // public/js/transferencias.js
 // Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
 // Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
+// A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -402,6 +403,7 @@ function responsavelCelula(t) {
 
   return '<div class="conta-linha">' +
     avataresPessoaHtml(listaPessoas) +
+    '<span class="conta-nome">' + esc(rotulo) + '</span>' +
     '</div>';
 }
 
@@ -471,18 +473,31 @@ function linhaHtml(t) {
     </tr>`;
 }
 
-function shellHtml() {
+/* ==== barra de filtros (nível da página) ==== */
+
+const TIPOS = [
+  ['', 'Todos os tipos'],
+  ['receita', 'Receitas'],
+  ['despesa', 'Despesas'],
+  ['transferencia', 'Transferências'],
+  ['fatura', 'Faturas']
+];
+
+const ORDENS = [
+  ['data-desc', 'Data (mais recente)'],
+  ['data-asc', 'Data (mais antiga)'],
+  ['valor-desc', 'Valor (maior)'],
+  ['valor-asc', 'Valor (menor)']
+];
+
+function opcoesFixas(pares, atual) {
+  return pares.map((p) =>
+    '<option value="' + esc(p[0]) + '"' + (atual === p[0] ? ' selected' : '') + '>' +
+    esc(p[1]) + '</option>').join('');
+}
+
+export function filtrosLancamentosHtml() {
   return `
-    <div class="lanc-topo">
-      <div class="transf-card__cabeca">
-        <p class="eyebrow">Lançamentos</p>
-        <h2 class="lanc-titulo">Transações, transferências e faturas</h2>
-      </div>
-      <div class="transf-topo__pills">
-        <span class="pill pill--neutro" id="lanc-contagem">—</span>
-        <span class="pill pill--ok" id="lanc-total">—</span>
-      </div>
-    </div>
     <div class="filtros-barra">
       <label class="busca">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -490,13 +505,7 @@ function shellHtml() {
       </label>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Tipo</span>
-        <select data-lanc-tipo>
-          <option value="">Todos os tipos</option>
-          <option value="receita">Receitas</option>
-          <option value="despesa">Despesas</option>
-          <option value="transferencia">Transferências</option>
-          <option value="fatura">Faturas</option>
-        </select>
+        <select data-lanc-tipo>${opcoesFixas(TIPOS, estado.tipo)}</select>
       </label>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Status</span>
@@ -520,14 +529,96 @@ function shellHtml() {
       </label>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Ordenar</span>
-        <select data-lanc-ordem>
-          <option value="data-desc">Data (mais recente)</option>
-          <option value="data-asc">Data (mais antiga)</option>
-          <option value="valor-desc">Valor (maior)</option>
-          <option value="valor-asc">Valor (menor)</option>
-        </select>
+        <select data-lanc-ordem>${opcoesFixas(ORDENS, estado.ordem)}</select>
       </label>
       <button class="btn-limpar" type="button" data-lanc-limpar>Limpar filtros</button>
+    </div>`;
+}
+
+// Sincroniza o seletor de Conta da barra com o filtro de Banco da página.
+export function definirBancoFiltro(id) {
+  estado.banco = id ? String(id) : '';
+  const sel = document.querySelector('[data-lanc-banco]');
+  if (sel) sel.value = estado.banco;
+}
+
+export function ligarFiltrosLancamentos(container, opcoes) {
+  if (!container || container.dataset.ligado === '1') return;
+  container.dataset.ligado = '1';
+
+  const aoBanco = opcoes && typeof opcoes.onBanco === 'function' ? opcoes.onBanco : null;
+
+  container.addEventListener('input', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo || !alvo.matches('[data-lanc-busca]')) return;
+    estado.busca = alvo.value;
+    pintarTabela();
+  });
+
+  container.addEventListener('change', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; pintarTabela(); return; }
+
+    if (alvo.matches('[data-lanc-categoria]')) {
+      estado.categoria = alvo.value;
+      estado.subcategoria = '';
+      pintarTabela();
+      return;
+    }
+
+    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; pintarTabela(); return; }
+    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; pintarTabela(); return; }
+
+    if (alvo.matches('[data-lanc-banco]')) {
+      estado.banco = alvo.value;
+      pintarTabela();
+      if (aoBanco) aoBanco(alvo.value || null);
+    }
+  });
+
+  container.addEventListener('click', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo || !alvo.closest('[data-lanc-limpar]')) return;
+
+    ev.preventDefault();
+    estado.busca = '';
+    estado.tipo = '';
+    estado.status = '';
+    estado.categoria = '';
+    estado.subcategoria = '';
+    estado.responsavel = '';
+    estado.banco = '';
+    estado.ordem = 'data-desc';
+
+    const busca = container.querySelector('[data-lanc-busca]');
+    if (busca) busca.value = '';
+    const tipo = container.querySelector('[data-lanc-tipo]');
+    if (tipo) tipo.value = '';
+    const ordem = container.querySelector('[data-lanc-ordem]');
+    if (ordem) ordem.value = 'data-desc';
+    const banco = container.querySelector('[data-lanc-banco]');
+    if (banco) banco.value = '';
+
+    pintarTabela();
+    if (aoBanco) aoBanco(null);
+  });
+}
+
+function shellHtml() {
+  return `
+    <div class="lanc-topo">
+      <div class="transf-card__cabeca">
+        <p class="eyebrow">Lançamentos</p>
+        <h2 class="lanc-titulo">Transações, transferências e faturas</h2>
+      </div>
+      <div class="transf-topo__pills">
+        <span class="pill pill--neutro" id="lanc-contagem">—</span>
+        <span class="pill pill--ok" id="lanc-total">—</span>
+      </div>
     </div>
     <div class="lanc-bloco">
       <div class="tabela-wrap">
@@ -904,57 +995,13 @@ async function excluir(id) {
   }
 }
 
-function ligar(slot) {
-  slot.addEventListener('input', (ev) => {
-    const alvo = ev.target instanceof Element ? ev.target : null;
-    if (!alvo || !alvo.matches('[data-lanc-busca]')) return;
-    estado.busca = alvo.value;
-    pintarTabela();
-  });
-
-  slot.addEventListener('change', (ev) => {
-    const alvo = ev.target instanceof Element ? ev.target : null;
-    if (!alvo) return;
-
-    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; pintarTabela(); return; }
-
-    if (alvo.matches('[data-lanc-categoria]')) {
-      estado.categoria = alvo.value;
-      estado.subcategoria = '';
-      pintarTabela();
-      return;
-    }
-
-    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-banco]')) { estado.banco = alvo.value; pintarTabela(); return; }
-    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; pintarTabela(); }
-  });
+function ligarTabela(slot) {
+  if (!slot || slot.dataset.ligado === '1') return;
+  slot.dataset.ligado = '1';
 
   slot.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
-
-    if (alvo.closest('[data-lanc-limpar]')) {
-      ev.preventDefault();
-      estado.busca = '';
-      estado.tipo = '';
-      estado.status = '';
-      estado.categoria = '';
-      estado.subcategoria = '';
-      estado.responsavel = '';
-      estado.banco = '';
-      estado.ordem = 'data-desc';
-
-      const busca = slot.querySelector('[data-lanc-busca]');
-      if (busca) busca.value = '';
-      const ordem = slot.querySelector('[data-lanc-ordem]');
-      if (ordem) ordem.value = 'data-desc';
-
-      pintarTabela();
-      return;
-    }
 
     if (alvo.closest('[data-lanc-mais]')) {
       ev.preventDefault();
@@ -983,16 +1030,15 @@ export async function renderTransferencias(ctx) {
   if (!slot) return;
 
   estado.ctx = ctx;
+  estado.banco = ctx && ctx.bancoId ? String(ctx.bancoId) : '';
   estado.carregando = true;
   estado.erro = null;
   estado.erroCodigo = null;
 
   slot.innerHTML = shellHtml();
-  ligar(slot);
+  ligarTabela(slot);
 
-  const ordemSel = slot.querySelector('[data-lanc-ordem]');
-  if (ordemSel) ordemSel.value = estado.ordem;
-
+  definirBancoFiltro(estado.banco);
   pintarTabela();
 
   try {
