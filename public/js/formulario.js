@@ -22,12 +22,21 @@ const MOEDA = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 const brl = (v) => MOEDA.format(Number(v) || 0);
 
 function num(v) {
-  const s = String(v === null || v === undefined ? '' : v).replace(/\s/g, '').replace(',', '.');
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  let s = String(v === null || v === undefined ? '' : v).trim();
+  if (!s) return 0;
+  s = s.replace(/[Rr]\$\s*/g, '').replace(/\s/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
   const n = Number(s);
   return Number.isFinite(n) ? n : 0;
 }
 
 const centavos = (v) => Math.round(num(v) * 100);
+
+const textoNumero = (v) => num(v).toLocaleString('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
 
 const ENTIDADES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ENTIDADES[c]);
@@ -157,7 +166,7 @@ function montar() {
 
             <label class="campo">
               <span class="campo__rotulo">Valor</span>
-              <input type="number" name="valor" step="0.01" min="0" inputmode="decimal" placeholder="0,00" required>
+              <input type="text" name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
             </label>
 
             <label class="campo">
@@ -358,16 +367,24 @@ function sincronizarTipo() {
 
 /* ==== rateio ==== */
 
-function totalAtual() {
-  return num(campo('valor') ? campo('valor').value : 0);
-}
-
 function ativosRateio() {
   return estado.rateio.filter((r) => r.ativo);
 }
 
-function meuId() {
-  return estado.eu && estado.eu.id ? String(estado.eu.id) : '';
+function somaRateio() {
+  return Math.round(ativosRateio().reduce((s, r) => s + num(r.valor), 0) * 100) / 100;
+}
+
+function totalAtual() {
+  const direto = num(campo('valor') ? campo('valor').value : '');
+  if (direto > 0) return direto;
+  return somaRateio();
+}
+
+function definirTotal(valor) {
+  const alvo = campo('valor');
+  if (!alvo) return;
+  alvo.value = textoNumero(valor);
 }
 
 function distribuirIgual() {
@@ -393,7 +410,14 @@ function aplicarValor(id, valor) {
   const reg = estado.rateio.find((r) => r.id === id);
   if (!reg) return;
 
-  const total = centavos(totalAtual());
+  const pedido = Math.max(0, centavos(valor));
+  let total = centavos(totalAtual());
+
+  if (total <= 0 && pedido > 0) {
+    total = pedido;
+    definirTotal(pedido / 100);
+  }
+
   const outros = estado.rateio.filter((r) => r.ativo && r.id !== id);
 
   if (!outros.length) {
@@ -401,7 +425,7 @@ function aplicarValor(id, valor) {
     return;
   }
 
-  const meu = Math.max(0, Math.min(centavos(valor), total));
+  const meu = Math.min(pedido, total);
   reg.valor = meu / 100;
 
   const restante = total - meu;
@@ -453,12 +477,12 @@ function pintarRateio() {
         <span class="rateio__campos">
           <span class="rateio__campo">
             <span class="rateio__prefixo">R$</span>
-            <input class="rateio__valor" type="number" step="0.01" min="0" inputmode="decimal"
-              data-rateio-valor="${esc(r.id)}" value="${num(r.valor).toFixed(2)}"${bloqueado}>
+            <input class="rateio__valor" type="text" inputmode="decimal" autocomplete="off"
+              data-rateio-valor="${esc(r.id)}" value="${textoNumero(r.valor)}"${bloqueado}>
           </span>
           <span class="rateio__campo">
-            <input class="rateio__pct" type="number" step="0.01" min="0" max="100" inputmode="decimal"
-              data-rateio-pct="${esc(r.id)}" value="${percentualDe(r).toFixed(2)}"${bloqueado}>
+            <input class="rateio__pct" type="text" inputmode="decimal" autocomplete="off"
+              data-rateio-pct="${esc(r.id)}" value="${textoNumero(percentualDe(r))}"${bloqueado}>
             <span class="rateio__prefixo">%</span>
           </span>
         </span>
@@ -477,13 +501,13 @@ function sincronizarInputsRateio() {
   alvo.querySelectorAll('[data-rateio-valor]').forEach((inp) => {
     const reg = estado.rateio.find((r) => r.id === inp.getAttribute('data-rateio-valor'));
     if (!reg || inp === foco) return;
-    inp.value = num(reg.valor).toFixed(2);
+    inp.value = textoNumero(reg.valor);
   });
 
   alvo.querySelectorAll('[data-rateio-pct]').forEach((inp) => {
     const reg = estado.rateio.find((r) => r.id === inp.getAttribute('data-rateio-pct'));
     if (!reg || inp === foco) return;
-    inp.value = percentualDe(reg).toFixed(2);
+    inp.value = textoNumero(percentualDe(reg));
   });
 }
 
@@ -493,7 +517,7 @@ function resumoRateio() {
 
   const ativos = ativosRateio();
   const total = totalAtual();
-  const soma = ativos.reduce((s, r) => s + num(r.valor), 0);
+  const soma = somaRateio();
   const diferenca = Math.round((total - soma) * 100) / 100;
 
   if (!estado.rateio.length) {
@@ -565,7 +589,7 @@ function preencherCampos(fonte) {
 
   if (campo('tipo')) campo('tipo').value = tipo;
   if (campo('data')) campo('data').value = item.data || hojeISO();
-  if (campo('valor')) campo('valor').value = item.valor ? num(item.valor).toFixed(2) : '';
+  if (campo('valor')) campo('valor').value = num(item.valor) > 0 ? textoNumero(item.valor) : '';
   if (campo('descricao')) campo('descricao').value = item.descricao || '';
   if (campo('banco')) campo('banco').value = item.banco && item.banco.id ? String(item.banco.id) : '';
 
@@ -584,7 +608,7 @@ function preencherCampos(fonte) {
   }
 
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
-  const total = totalAtual();
+  const total = num(item.valor);
 
   estado.rateio = estado.pessoas.map((p) => {
     const achou = divisoes.find((d) => String(d.id) === String(p.id));
@@ -598,7 +622,7 @@ function preencherCampos(fonte) {
   });
 
   if (!divisoes.length && estado.rateio.length) {
-    const eu = meuId();
+    const eu = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
     let alvo = estado.rateio.find((r) => r.id === eu);
 
     if (!alvo && estado.rateio.length === 1) alvo = estado.rateio[0];
@@ -652,7 +676,7 @@ function coletar() {
 
 function validar(dados) {
   if (!dados.data) return 'Informe a data do lançamento.';
-  if (!(dados.valor > 0)) return 'Informe um valor maior que zero.';
+  if (!(dados.valor > 0)) return 'Informe o valor do lançamento.';
   if (!dados.descricao) return 'Informe uma descrição para o lançamento.';
   if (!dados.banco_id) return 'Selecione a conta do lançamento.';
 
@@ -665,7 +689,7 @@ function validar(dados) {
     const ativos = ativosRateio();
     if (!ativos.length) return 'Marque ao menos um responsável.';
 
-    const soma = ativos.reduce((s, r) => s + num(r.valor), 0);
+    const soma = somaRateio();
     if (Math.abs(soma - dados.valor) > 0.01) {
       return 'As partes somam ' + brl(soma) + ' e o valor do lançamento é ' + brl(dados.valor) + '.';
     }
@@ -844,6 +868,30 @@ function ligar() {
       aplicarPercentual(idPct, alvo.value);
       sincronizarInputsRateio();
       resumoRateio();
+    }
+  });
+
+  form.addEventListener('focusout', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.name === 'valor') {
+      const v = num(alvo.value);
+      alvo.value = v > 0 ? textoNumero(v) : '';
+      return;
+    }
+
+    const idValor = alvo.getAttribute('data-rateio-valor');
+    if (idValor) {
+      const reg = estado.rateio.find((r) => r.id === idValor);
+      if (reg) alvo.value = textoNumero(reg.valor);
+      return;
+    }
+
+    const idPct = alvo.getAttribute('data-rateio-pct');
+    if (idPct) {
+      const reg = estado.rateio.find((r) => r.id === idPct);
+      if (reg) alvo.value = textoNumero(percentualDe(reg));
     }
   });
 
