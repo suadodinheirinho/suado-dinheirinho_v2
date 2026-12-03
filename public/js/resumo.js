@@ -4,6 +4,7 @@ import {
   resumoPeriodo,
   resumoCategorias,
   resumoTendencia,
+  resumoDiario,
   contasSaldos,
   cartoesUso
 } from './dados.js';
@@ -12,6 +13,10 @@ import {
 
 const MOEDA = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl = (v) => MOEDA.format(Number(v) || 0);
+
+const COMPACTO = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+const compacto = (v) => COMPACTO.format(Number(v) || 0);
+
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 const ENTIDADES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -42,25 +47,22 @@ function objeto(dado) {
   return dado && typeof dado === 'object' ? dado : {};
 }
 
-/* ================= período ================= */
-
-const MODOS = [
-  { id: 'mes', rotulo: 'Mês' },
-  { id: '3m', rotulo: '3 meses' },
-  { id: '6m', rotulo: '6 meses' },
-  { id: 'ano', rotulo: 'Ano' }
-];
+/* ================= datas ================= */
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
-const estado = { modo: 'mes', deslocamento: 0 };
+const DIAS_CURTOS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+
+const DIAS_LONGOS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira',
+  'quinta-feira', 'sexta-feira', 'sábado'];
+
+const capitalizar = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function iso(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const dia = String(d.getDate()).padStart(2, '0');
-  return y + '-' + m + '-' + dia;
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
 }
 
 function brData(d) {
@@ -68,35 +70,118 @@ function brData(d) {
     String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
 }
 
+function parseISO(s) {
+  const p = String(s || '').split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function addDias(d, n) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function inicioSemana(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return addDias(x, -((x.getDay() + 6) % 7));
+}
+
+function diasEntre(a, b) {
+  return Math.round((b - a) / 86400000) + 1;
+}
+
+/* ================= período ================= */
+
+const MODOS = [
+  { id: 'dia', rotulo: 'Dia' },
+  { id: 'semana', rotulo: 'Semana' },
+  { id: 'mes', rotulo: 'Mês' },
+  { id: '3m', rotulo: '3 meses' },
+  { id: '6m', rotulo: '6 meses' },
+  { id: 'ano', rotulo: 'Ano' },
+  { id: 'livre', rotulo: 'Livre' }
+];
+
+const estado = { modo: 'mes', deslocamento: 0, livreInicio: null, livreFim: null };
+
 function periodoAtual() {
   const hoje = new Date();
-  const y = hoje.getFullYear();
-  const m = hoje.getMonth();
+  const m = estado.modo;
 
-  if (estado.modo === 'ano') {
-    const ano = y + estado.deslocamento;
-    const ini = new Date(ano, 0, 1);
-    const fim = new Date(ano, 11, 31);
+  if (m === 'livre') {
+    let a = estado.livreInicio ? parseISO(estado.livreInicio) : new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    let b = estado.livreFim ? parseISO(estado.livreFim) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    if (isNaN(a.getTime())) a = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    if (isNaN(b.getTime())) b = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    if (a > b) { const t = a; a = b; b = t; }
     return {
-      inicio: iso(ini),
-      fim: iso(fim),
-      rotulo: String(ano),
-      sub: brData(ini) + ' – ' + brData(fim),
-      dias: 365
+      inicio: iso(a),
+      fim: iso(b),
+      rotulo: 'Período livre',
+      sub: brData(a) + ' – ' + brData(b),
+      dias: diasEntre(a, b),
+      livre: true
     };
   }
 
-  const meses = estado.modo === '3m' ? 3 : estado.modo === '6m' ? 6 : 1;
-  const fim = new Date(y, m + estado.deslocamento + 1, 0);
-  const ini = new Date(fim.getFullYear(), fim.getMonth() - (meses - 1), 1);
-  const dias = Math.round((fim - ini) / 86400000) + 1;
+  if (m === 'dia') {
+    const alvo = addDias(hoje, estado.deslocamento);
+    return {
+      inicio: iso(alvo),
+      fim: iso(alvo),
+      rotulo: capitalizar(DIAS_LONGOS[alvo.getDay()]) + ', ' + alvo.getDate() + ' de ' + MESES[alvo.getMonth()],
+      sub: brData(alvo),
+      dias: 1
+    };
+  }
 
-  const nomeMes = MESES[ini.getMonth()];
-  const rotulo = meses === 1
-    ? nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1) + ' de ' + ini.getFullYear()
-    : meses + ' meses';
+  if (m === 'semana') {
+    const ini = addDias(inicioSemana(hoje), estado.deslocamento * 7);
+    const fim = addDias(ini, 6);
+    return {
+      inicio: iso(ini),
+      fim: iso(fim),
+      rotulo: 'Semana de ' + brData(ini),
+      sub: brData(ini) + ' – ' + brData(fim),
+      dias: 7
+    };
+  }
 
-  return { inicio: iso(ini), fim: iso(fim), rotulo, sub: brData(ini) + ' – ' + brData(fim), dias };
+  if (m === 'mes') {
+    const base = new Date(hoje.getFullYear(), hoje.getMonth() + estado.deslocamento, 1);
+    const fim = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+    return {
+      inicio: iso(base),
+      fim: iso(fim),
+      rotulo: capitalizar(MESES[base.getMonth()]) + ' de ' + base.getFullYear(),
+      sub: brData(base) + ' – ' + brData(fim),
+      dias: fim.getDate()
+    };
+  }
+
+  if (m === '3m' || m === '6m') {
+    const n = m === '3m' ? 3 : 6;
+    const fimBase = new Date(hoje.getFullYear(), hoje.getMonth() + estado.deslocamento + 1, 0);
+    const ini = new Date(fimBase.getFullYear(), fimBase.getMonth() - (n - 1), 1);
+    return {
+      inicio: iso(ini),
+      fim: iso(fimBase),
+      rotulo: n + ' meses',
+      sub: brData(ini) + ' – ' + brData(fimBase),
+      dias: diasEntre(ini, fimBase)
+    };
+  }
+
+  const ano = hoje.getFullYear() + estado.deslocamento;
+  const ini = new Date(ano, 0, 1);
+  const fim = new Date(ano, 11, 31);
+  return {
+    inicio: iso(ini),
+    fim: iso(fim),
+    rotulo: String(ano),
+    sub: brData(ini) + ' – ' + brData(fim),
+    dias: diasEntre(ini, fim)
+  };
 }
 
 /* ================= pedaços de interface ================= */
@@ -109,21 +194,41 @@ function trilhoHtml() {
 }
 
 function navegadorHtml(p) {
+  const travado = estado.modo === 'livre';
+  const podeProximo = !travado && estado.deslocamento < 0;
+
   return `
     <div class="navegador">
-      <button class="navegador__seta" type="button" data-nav="prev" aria-label="Período anterior">
+      <button class="navegador__seta" type="button" data-nav="prev" aria-label="Período anterior"${travado ? ' disabled' : ''}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
       </button>
       <div class="navegador__centro">
         <span class="navegador__rotulo">${esc(p.rotulo)}</span>
         <span class="navegador__sub">${esc(p.sub)}</span>
       </div>
-      <button class="navegador__seta" type="button" data-nav="next" aria-label="Período seguinte"${estado.deslocamento >= 0 ? ' disabled' : ''}>
+      <button class="navegador__seta" type="button" data-nav="next" aria-label="Período seguinte"${podeProximo ? '' : ' disabled'}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
       </button>
     </div>
-    ${estado.deslocamento !== 0 ? '<button class="navegador__hoje" type="button" data-nav="hoje">Voltar para o período atual</button>' : ''}
+    ${!travado && estado.deslocamento !== 0 ? '<button class="navegador__hoje" type="button" data-nav="hoje">Voltar para o período atual</button>' : ''}
   `;
+}
+
+function livreHtml(p) {
+  if (estado.modo !== 'livre') return '';
+  const ini = estado.livreInicio || p.inicio;
+  const fim = estado.livreFim || p.fim;
+  return `
+    <div class="livre">
+      <label class="campo">
+        <span class="campo__rotulo">De</span>
+        <input type="date" data-livre="inicio" value="${esc(ini)}">
+      </label>
+      <label class="campo">
+        <span class="campo__rotulo">Até</span>
+        <input type="date" data-livre="fim" value="${esc(fim)}">
+      </label>
+    </div>`;
 }
 
 function secaoTopo(titulo, direita) {
@@ -151,6 +256,116 @@ function painelHtml(itens) {
       <span class="valor ${i.classe || ''}">${i.valor}</span>
     </div>`).join('') + '</div>';
 }
+
+/* ================= calendário ================= */
+
+function mesesDoPeriodo(inicio, fim) {
+  const a = parseISO(inicio);
+  const b = parseISO(fim);
+  const out = [];
+  let y = a.getFullYear();
+  let m = a.getMonth();
+  const yb = b.getFullYear();
+  const mb = b.getMonth();
+  let guarda = 0;
+
+  while ((y < yb || (y === yb && m <= mb)) && guarda < 60) {
+    out.push({ ano: y, mes: m });
+    m += 1;
+    if (m > 11) { m = 0; y += 1; }
+    guarda += 1;
+  }
+
+  return out;
+}
+
+function calendarioHtml(p, diario, erro) {
+  const mapa = new Map(diario.map((d) => [d.dia, d]));
+  const todos = mesesDoPeriodo(p.inicio, p.fim);
+  const meses = todos.slice(0, 6);
+  const hojeIso = iso(new Date());
+
+  const blocos = meses.map(({ ano, mes }) => {
+    const primeiro = new Date(ano, mes, 1);
+    const totalDias = new Date(ano, mes + 1, 0).getDate();
+    const offset = primeiro.getDay();
+    const celulas = [];
+
+    for (let i = 0; i < offset; i += 1) {
+      celulas.push('<span class="cal__vazio" aria-hidden="true"></span>');
+    }
+
+    for (let d = 1; d <= totalDias; d += 1) {
+      const data = new Date(ano, mes, d);
+      const chave = iso(data);
+      const dentro = chave >= p.inicio && chave <= p.fim;
+      const reg = mapa.get(chave);
+      const tem = Boolean(reg && reg.quantidade > 0);
+
+      const classes = ['cal__dia'];
+      if (!dentro) classes.push('fora');
+      if (tem) classes.push('ativo');
+      if (tem && reg.saldo > 0) classes.push('pos');
+      if (tem && reg.saldo < 0) classes.push('neg');
+      if (chave === hojeIso) classes.push('hoje');
+
+      const titulo = tem
+        ? brData(data) + ' · Receitas ' + brl(reg.receitas) +
+          ' · Despesas ' + brl(reg.despesas) + ' · Saldo ' + brl(reg.saldo)
+        : brData(data) + ' · sem movimento';
+
+      const valor = tem
+        ? '<span class="cal__saldo">' + (reg.saldo < 0 ? '-' : '') + compacto(Math.abs(reg.saldo)) + '</span>'
+        : '';
+
+      celulas.push(
+        '<div class="' + classes.join(' ') + '" title="' + esc(titulo) + '" aria-label="' + esc(titulo) + '">' +
+        '<span class="cal__num">' + d + '</span>' + valor + '</div>'
+      );
+    }
+
+    return `
+      <div class="cal">
+        <div class="cal__cabecalho">
+          <span class="cal__titulo">${esc(capitalizar(MESES[mes]) + ' de ' + ano)}</span>
+        </div>
+        <div class="cal__grade">
+          ${DIAS_CURTOS.map((s) => '<span class="cal__semana">' + s + '</span>').join('')}
+          ${celulas.join('')}
+        </div>
+      </div>`;
+  }).join('');
+
+  const comMovimento = diario.filter((d) => d.quantidade > 0).length;
+
+  const nota = todos.length > meses.length
+    ? '<p class="cal__nota">Mostrando ' + meses.length + ' de ' + todos.length + ' meses do período.</p>'
+    : '';
+
+  const aviso = erro
+    ? '<div class="aviso aviso--erro">Não foi possível carregar o saldo por dia: ' + esc(erro) + '</div>'
+    : '';
+
+  const vazio = !erro && !diario.length
+    ? '<p class="cal__nota">Nenhum movimento neste período.</p>'
+    : '';
+
+  return `
+    <div class="cal-topo">
+      <span class="cal-topo__titulo">Saldo por dia</span>
+      <span class="cal-topo__meta">${comMovimento} ${comMovimento === 1 ? 'dia com movimento' : 'dias com movimento'}</span>
+    </div>
+    ${aviso}
+    ${blocos}
+    ${nota}
+    ${vazio}
+    <div class="cal__legenda">
+      <span><i style="background:var(--verde)"></i>Saldo positivo</span>
+      <span><i style="background:var(--vermelho)"></i>Saldo negativo</span>
+    </div>`;
+}
+
+/* ================= blocos ================= */
 
 function blocoCategorias(categorias, total) {
   if (!categorias.length) {
@@ -319,8 +534,16 @@ function ligarControles() {
 
   raiz.querySelectorAll('[data-modo]').forEach((b) => {
     b.addEventListener('click', () => {
-      if (estado.modo === b.dataset.modo) return;
-      estado.modo = b.dataset.modo;
+      const novo = b.dataset.modo;
+      if (estado.modo === novo) return;
+
+      if (novo === 'livre' && (!estado.livreInicio || !estado.livreFim)) {
+        const atual = periodoAtual();
+        estado.livreInicio = atual.inicio;
+        estado.livreFim = atual.fim;
+      }
+
+      estado.modo = novo;
       estado.deslocamento = 0;
       renderizar();
     });
@@ -334,6 +557,15 @@ function ligarControles() {
         if (estado.deslocamento >= 0) return;
         estado.deslocamento += 1;
       } else estado.deslocamento = 0;
+      renderizar();
+    });
+  });
+
+  raiz.querySelectorAll('[data-livre]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const v = inp.value || null;
+      if (inp.dataset.livre === 'inicio') estado.livreInicio = v;
+      else estado.livreFim = v;
       renderizar();
     });
   });
@@ -360,20 +592,25 @@ export async function renderizar() {
       <p class="eyebrow">Resumo</p>
       <h1 class="titulo">Resumo</h1>
       <p class="sub">O que entrou, o que saiu e o que sobrou na casa neste período.</p>
-      <div class="trilho" role="group" aria-label="Período">${trilhoHtml()}</div>
-      ${navegadorHtml(p)}
+      <div class="resumo-topo">
+        <div class="filtros">
+          <div class="trilho" role="group" aria-label="Período">${trilhoHtml()}</div>
+          ${navegadorHtml(p)}
+          ${livreHtml(p)}
+          <div id="calendario" class="cal-wrap"><p class="carregando">Carregando…</p></div>
+        </div>
+        <div id="hero-slot"></div>
+      </div>
       <div id="resumo-corpo"><p class="carregando">Carregando…</p></div>
     </section>`;
 
   ligarControles();
 
-  const corpo = document.getElementById('resumo-corpo');
-  if (!corpo) return;
-
-  const [per, cat, ten, ctr, cts] = await Promise.allSettled([
+  const [per, cat, ten, dia, ctr, cts] = await Promise.allSettled([
     resumoPeriodo(p.inicio, p.fim),
     resumoCategorias(p.inicio, p.fim),
     resumoTendencia(p.inicio, p.fim),
+    resumoDiario(p.inicio, p.fim),
     cartoesUso(),
     contasSaldos()
   ]);
@@ -403,14 +640,41 @@ export async function renderizar() {
       despesas: num(pegar(t, ['despesas', 'despesa', 'total_despesas', 'saidas'], 0))
     }));
 
+  const diario = (dia.status === 'fulfilled' ? lista(dia.value, ['dias', 'itens', 'dados']) : [])
+    .map((d) => ({
+      dia: String(pegar(d, ['dia', 'data', 'date'], '')).slice(0, 10),
+      receitas: num(pegar(d, ['receitas', 'receita', 'entradas'], 0)),
+      despesas: num(pegar(d, ['despesas', 'despesa', 'saidas'], 0)),
+      saldo: num(pegar(d, ['saldo', 'resultado'], 0)),
+      quantidade: num(pegar(d, ['quantidade', 'qtd', 'lancamentos', 'count'], 0))
+    }))
+    .filter((d) => d.dia);
+
+  const erroDiario = dia.status === 'rejected'
+    ? (dia.reason && dia.reason.message ? dia.reason.message : String(dia.reason))
+    : null;
+
   const cartoes = (ctr.status === 'fulfilled' ? lista(ctr.value, ['cartoes', 'itens', 'dados']) : [])
-    .map((c) => ({
-      nome: String(pegar(c, ['nome', 'cartao', 'name', 'apelido'], 'Cartão')),
-      limite: num(pegar(c, ['limite', 'limite_total', 'limitetotal'], 0)),
-      usado: num(pegar(c, ['usado', 'utilizado', 'limite_usado', 'uso'], 0)),
-      fatura: num(pegar(c, ['fatura', 'fatura_atual', 'total_fatura', 'valor_fatura'], 0)),
-      status: pegar(c, ['status', 'situacao'], null)
-    }));
+    .map((c) => {
+      const limite = num(pegar(c, ['limite', 'limite_total', 'limitetotal'], 0));
+      const disponivel = pegar(c, ['disponivel', 'limite_disponivel'], null);
+      let usado = pegar(c, ['usado', 'utilizado', 'limite_usado', 'uso'], null);
+      if (usado === null && disponivel !== null) usado = limite - num(disponivel);
+
+      const venc = pegar(c, ['vencimento_atual', 'vencimento', 'data_vencimento'], null);
+      let status = pegar(c, ['status', 'situacao'], null);
+      if (!status && venc) {
+        status = String(venc).slice(0, 10) < iso(new Date()) ? 'vencido' : 'a vencer';
+      }
+
+      return {
+        nome: String(pegar(c, ['nome', 'cartao', 'name', 'apelido'], 'Cartão')),
+        limite,
+        usado: num(usado),
+        fatura: num(pegar(c, ['fatura', 'fatura_atual', 'total_fatura', 'valor_fatura'], 0)),
+        status
+      };
+    });
 
   const contas = (cts.status === 'fulfilled' ? lista(cts.value, ['contas', 'itens', 'dados']) : [])
     .map((c) => ({
@@ -419,14 +683,21 @@ export async function renderizar() {
       saldo: num(pegar(c, ['saldo', 'saldo_atual', 'valor'], 0))
     }));
 
+  const heroSlot = document.getElementById('hero-slot');
+  if (heroSlot) heroSlot.innerHTML = heroHtml(saldo, receitas, despesas, p);
+
+  const calSlot = document.getElementById('calendario');
+  if (calSlot) calSlot.innerHTML = calendarioHtml(p, diario, erroDiario);
+
+  const corpo = document.getElementById('resumo-corpo');
+  if (!corpo) return;
+
   const partes = [];
 
   if (per.status === 'rejected') {
     const msg = per.reason && per.reason.message ? per.reason.message : String(per.reason);
     partes.push('<div class="aviso aviso--erro">Não foi possível carregar o resumo do período: ' + esc(msg) + '</div>');
   }
-
-  partes.push(heroHtml(saldo, receitas, despesas, p));
 
   partes.push(painelHtml([
     { rotulo: 'Faturas', valor: brl(faturas) },

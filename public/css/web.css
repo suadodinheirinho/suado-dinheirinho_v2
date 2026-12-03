@@ -223,12 +223,14 @@ button,a,select,summary{touch-action:manipulation}
 8. Trilho de períodos
 ==== */
 .trilho{
-  display:flex;width:100%;overflow:hidden;margin-top:18px;
+  display:flex;width:100%;overflow-x:auto;margin-top:18px;
   border:1px solid var(--linha-forte);border-radius:var(--raio-sm);
   background:var(--superficie);
+  scrollbar-width:none;-ms-overflow-style:none;
 }
+.trilho::-webkit-scrollbar{display:none}
 .trilho button{
-  flex:1 1 0;min-width:0;padding:10px 4px;
+  flex:1 0 auto;min-width:0;padding:10px 12px;
   background:transparent;border:0;border-left:1px solid var(--linha);
   font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
   color:var(--texto-3);cursor:pointer;white-space:nowrap;
@@ -389,6 +391,8 @@ button,a,select,summary{touch-action:manipulation}
   background-repeat:no-repeat;background-position:right 13px center;
 }
 .campo__dica{margin-top:6px;font-size:11px;line-height:1.5;color:var(--texto-4)}
+.livre{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.livre .campo + .campo{margin-top:0}
 /* ====
 14. Segmentado
 ==== */
@@ -595,6 +599,63 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   font-size:10.5px;color:var(--texto-4);
 }
 /* ====
+22b. Resumo — topo em duas colunas (filtros + saldo)
+==== */
+.resumo-topo{display:grid;gap:14px;margin-top:18px}
+.filtros{
+  padding:14px;background:var(--superficie);
+  border:1px solid var(--linha);border-radius:var(--raio-lg);
+}
+.filtros .trilho{margin-top:0}
+.filtros .navegador{margin-top:10px}
+.resumo-topo .hero{margin-top:0}
+/* ====
+22c. Calendário de saldo por dia
+==== */
+.cal-wrap{margin-top:14px;padding-top:14px;border-top:1px solid var(--linha)}
+.cal-topo{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+.cal-topo__titulo{
+  font-size:10px;font-weight:700;letter-spacing:.13em;
+  text-transform:uppercase;color:var(--texto-3);
+}
+.cal-topo__meta{font-size:9.5px;font-weight:600;color:var(--texto-4)}
+.cal + .cal{margin-top:16px}
+.cal__cabecalho{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.cal__titulo{
+  font-size:9.5px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--texto-3);
+}
+.cal__grade{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal__semana{
+  padding-bottom:4px;text-align:center;
+  font-size:8px;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--texto-4);
+}
+.cal__vazio{min-height:38px}
+.cal__dia{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  min-height:38px;padding:3px 1px;
+  border:1px solid transparent;border-radius:8px;
+  background:var(--fundo);
+}
+.cal__num{
+  font-size:10.5px;font-weight:600;line-height:1;
+  color:var(--texto-2);font-variant-numeric:tabular-nums;
+}
+.cal__saldo{
+  font-size:8px;font-weight:700;line-height:1;
+  color:var(--texto-4);font-variant-numeric:tabular-nums;
+}
+.cal__dia.fora{background:transparent;opacity:.35}
+.cal__dia.ativo{background:var(--azul-suave);border-color:#D7E3F8}
+.cal__dia.ativo .cal__num{color:var(--azul-escuro)}
+.cal__dia.pos .cal__saldo{color:var(--verde)}
+.cal__dia.neg .cal__saldo{color:var(--vermelho)}
+.cal__dia.hoje{border-color:var(--azul);box-shadow:inset 0 0 0 1px var(--azul)}
+.cal__nota{margin-top:10px;font-size:10.5px;line-height:1.5;color:var(--texto-4)}
+.cal__legenda{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:9.5px;color:var(--texto-4)}
+.cal__legenda i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px}
+/* ====
 23. Desktop
 ==== */
 @media (min-width:768px){
@@ -607,8 +668,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   .nav-pc a{font-size:11px;padding:8px 14px}
   .pagina{max-width:var(--largura-pc);padding:32px var(--goteira) 56px}
   .sub{font-size:15px;max-width:62ch}
-  .trilho{max-width:560px}
-  .navegador{max-width:560px}
   .resumo-painel{grid-template-columns:repeat(4,1fr);gap:12px;margin-top:24px}
   .resumo-painel .valor{font-size:24px}
   .secao-topo{margin:34px 0 14px}
@@ -626,6 +685,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   .hero__chips{grid-template-columns:repeat(2,minmax(0,220px));gap:10px}
   .cat-lista{gap:16px}
   .tendencia{gap:12px}
+  .cal__vazio,.cal__dia{min-height:42px}
+  .cal__num{font-size:11.5px}
+  .cal__saldo{font-size:8.5px}
+}
+@media (min-width:900px){
+  .resumo-topo{grid-template-columns:minmax(0,1fr) minmax(300px,360px);gap:16px;align-items:start}
+  .filtros{padding:16px}
 }
 @media (min-width:1024px){
   :root{--largura-pc:1200px}

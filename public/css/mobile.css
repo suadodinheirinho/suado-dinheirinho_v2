@@ -17,12 +17,15 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .notif{width:32px;height:32px}
   .avatar{width:30px;height:30px}
   .btn-sair{padding:6px 10px;font-size:8px}
+  /* Topo do resumo em coluna única, saldo primeiro */
+  .resumo-topo{grid-template-columns:1fr}
+  #hero-slot{order:-1}
 }
 @media (max-width:640px){
   .pagina{padding:16px var(--goteira) 32px}
   .titulo{letter-spacing:-.035em}
   .sub{font-size:13.5px}
-  .trilho button{font-size:9px;letter-spacing:.05em;padding:10px 2px}
+  .trilho button{font-size:9px;letter-spacing:.05em;padding:10px 10px}
   .navegador__rotulo{font-size:14px}
   .navegador__seta{flex:0 0 36px;width:36px;height:36px}
   .resumo-painel{grid-template-columns:repeat(2,1fr);gap:8px}
@@ -48,17 +51,27 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .cat__nome{font-size:12.5px}
   .tendencia{gap:5px}
   .tendencia__barras{height:76px}
+  .filtros{padding:12px;border-radius:var(--raio)}
+  .cal__grade{gap:3px}
+  .cal__vazio,.cal__dia{min-height:34px}
+  .cal__num{font-size:10px}
+  .cal__saldo{font-size:7.5px}
 }
 @media (max-width:420px){
   .marca span{display:none}
   .casa{max-width:118px}
   .casa__lapis{display:none}
   .resumo-painel{grid-template-columns:1fr}
-  .trilho button{font-size:8px;letter-spacing:.02em}
+  .trilho button{font-size:8px;letter-spacing:.02em;padding:10px 8px}
   .navegador__rotulo{font-size:13px}
   .nav-mobile a{font-size:7px}
   .nav-mobile a svg{width:17px;height:17px}
   .tendencia__mes{font-size:7px}
+  .cal__vazio,.cal__dia{min-height:32px;border-radius:6px}
+  .cal__num{font-size:9.5px}
+  .cal__saldo{font-size:7px}
+  .livre{grid-template-columns:1fr}
+  .livre .campo + .campo{margin-top:8px}
 }
 @media (max-width:360px){
   .topo__interno{padding:8px 12px}
