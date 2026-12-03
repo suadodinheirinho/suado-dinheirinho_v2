@@ -13,6 +13,7 @@ import {
   usuarioAtual
 } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
+import { minhaParte, temMarcacao } from './agregados.js';
 
 /* ==== utilidades ==== */
 
@@ -519,7 +520,7 @@ function categoriaCelula(t) {
 }
 
 // Valor da minha linha do rateio, quando existe.
-function minhaParte(t) {
+function minhaParteCelula(t) {
   if (!t.responsaveis || t.responsaveis.length < 2) return null;
   const eu = t.responsaveis.find((r) => r.eu && r.valor > 0);
   return eu ? eu.valor : null;
@@ -536,7 +537,7 @@ function valorCelula(t) {
 
   const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
 
-  const parte = minhaParte(t);
+  const parte = minhaParteCelula(t);
   if (parte !== null) {
     return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>';
   }
@@ -793,6 +794,17 @@ function filtrar() {
   return saida;
 }
 
+// Saldo da lista considerando apenas a parte do usuário logado.
+function saldoDe(itens) {
+  const marcado = temMarcacao(itens);
+  return itens.reduce((s, t) => {
+    const v = minhaParte(t, marcado);
+    if (t.tipo === 'receita') return s + v;
+    if (t.tipo === 'transferencia') return s;
+    return s - v;
+  }, 0);
+}
+
 function preencherSelect(seletor, rotuloVazio, opcoes, valorAtual) {
   const el = document.querySelector(seletor);
   if (!el) return;
@@ -872,14 +884,7 @@ function atualizarContagem(itens) {
   }
 
   const total = document.getElementById('lanc-total');
-  if (total) {
-    const saldo = itens.reduce((s, t) => {
-      if (t.tipo === 'receita') return s + t.valor;
-      if (t.tipo === 'transferencia') return s;
-      return s - t.valor;
-    }, 0);
-    total.textContent = brl(saldo);
-  }
+  if (total) total.textContent = brl(saldoDe(itens));
 }
 
 function paginacaoHtml(atual, total) {
@@ -978,11 +983,7 @@ function pintarTabelaInterno() {
 
   corpo.innerHTML = pagina.map(linhaHtml).join('');
 
-  const saldo = itens.reduce((s, t) => {
-    if (t.tipo === 'receita') return s + t.valor;
-    if (t.tipo === 'transferencia') return s;
-    return s - t.valor;
-  }, 0);
+  const saldo = saldoDe(itens);
 
   const de = inicio + 1;
   const ate = Math.min(inicio + estado.porPagina, itens.length);

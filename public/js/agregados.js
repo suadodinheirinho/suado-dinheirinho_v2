@@ -1,6 +1,7 @@
 // public/js/agregados.js
 // Agregações calculadas no front a partir da lista de lançamentos já filtrada.
 // Mantém cartões, calendário e categorias coerentes com a barra de filtros.
+// Todo valor considerado é a parte do usuário logado no rateio.
 import { iconeCategoria, rotuloCategoria } from './presets.js';
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -16,10 +17,43 @@ export function realizado(status) {
     s.indexOf('pago') >= 0 || s.indexOf('realiz') >= 0;
 }
 
+function rateioDe(t) {
+  return t && Array.isArray(t.responsaveis) ? t.responsaveis : [];
+}
+
+// true quando o usuário logado foi identificado em pelo menos um rateio.
+export function temMarcacao(itens) {
+  return (Array.isArray(itens) ? itens : []).some((t) =>
+    rateioDe(t).some((r) => r && r.eu));
+}
+
+// Valor do lançamento que cabe ao usuário logado.
+// - sem rateio: valor integral
+// - com rateio e linha do usuário: valor da linha
+// - com rateio sem linha do usuário: zero, se ele foi identificado em outro lançamento
+export function minhaParte(t, marcado) {
+  const total = Math.abs(num(t && t.valor));
+  const lista = rateioDe(t);
+
+  if (lista.length < 2) return total;
+
+  const eu = lista.find((r) => r && r.eu);
+
+  if (eu) {
+    const v = Math.abs(num(eu.valor));
+    if (v > 0) return v;
+    return total / lista.length;
+  }
+
+  return marcado ? 0 : total / lista.length;
+}
+
 // itens: lista normalizada de transferencias.js
 // abertura: saldo acumulado antes do primeiro dia do período
 export function agregar(itens, abertura) {
   const base = num(abertura);
+  const lista = Array.isArray(itens) ? itens : [];
+  const marcado = temMarcacao(lista);
 
   let receitasRealizadas = 0;
   let receitasPrevistas = 0;
@@ -29,13 +63,13 @@ export function agregar(itens, abertura) {
   const porDia = new Map();
   const porCategoria = new Map();
 
-  (Array.isArray(itens) ? itens : []).forEach((t) => {
-    const valor = Math.abs(num(t.valor));
+  lista.forEach((t) => {
+    const valor = minhaParte(t, marcado);
     const feito = realizado(t.status);
     const receita = t.tipo === 'receita';
     const neutro = t.tipo === 'transferencia';
 
-    if (!neutro) {
+    if (!neutro && valor > 0) {
       if (receita) {
         if (feito) receitasRealizadas += valor;
         else receitasPrevistas += valor;
@@ -47,7 +81,7 @@ export function agregar(itens, abertura) {
     }
 
     const dia = String(t.data || '').slice(0, 10);
-    if (dia) {
+    if (dia && valor > 0) {
       if (!porDia.has(dia)) {
         porDia.set(dia, {
           dia,
@@ -75,7 +109,7 @@ export function agregar(itens, abertura) {
       }
     }
 
-    if (!receita && !neutro && t.categoria) {
+    if (!receita && !neutro && valor > 0 && t.categoria) {
       const atual = porCategoria.get(t.categoria) || {
         nome: rotuloCategoria(t.categoria),
         icone: iconeCategoria(t.categoria),
