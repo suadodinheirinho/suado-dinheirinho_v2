@@ -25,7 +25,7 @@
           <path fill="#FBBC05" d="M10.4 28.2c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.1 0 19.9 0 23.5s1 7.4 2.6 10.8l7.8-6.1z"/>
           <path fill="#34A853" d="M24 47.5c6.2 0 11.4-2 15.2-5.5l-7.6-5.9c-2 1.4-4.7 2.4-7.6 2.4-6.4 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.5 42.1 14.6 47.5 24 47.5z"/>
         </svg>
-        Entrar com Google
+        <span id="btn-google-texto">Entrar com Google</span>
       </button>
       <p id="login-erro" class="login__erro"></p>
       <p class="login__rodape">Seus dados ficam vinculados à casa que você criou. Nada é compartilhado fora dela.</p>
@@ -121,6 +121,8 @@
     </nav>
   </div>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <noscript>
     <p style="padding:24px;font-family:system-ui,sans-serif;font-size:14px">
       Este aplicativo precisa de JavaScript ativado para funcionar.
@@ -128,12 +130,23 @@
   </noscript>
 
   <script type="module">
-    import { sessaoAtual, perfilAtual, exigirLogin } from './js/auth.js';
-    import { capturarSessaoDaURL } from './js/supabase.js';
+    import { sessaoAtual, perfilAtual, entrarComGoogle, sair, exigirLogin } from './js/auth.js';
+    import { sb, capturarSessaoDaURL } from './js/supabase.js';
 
     const telaLogin = document.getElementById('tela-login');
     const shell = document.getElementById('app-shell');
     const erro = document.getElementById('login-erro');
+    const btnGoogle = document.getElementById('btn-google');
+    const btnGoogleTexto = document.getElementById('btn-google-texto');
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+
+    function toast(mensagem) {
+      toastEl.textContent = mensagem;
+      toastEl.dataset.visivel = 'true';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.dataset.visivel = 'false'; }, 3200);
+    }
 
     function mostrarLogin(mensagem) {
       shell.classList.add('hidden');
@@ -146,6 +159,93 @@
       shell.classList.remove('hidden');
     }
 
+    /* ---- Login com Google ---- */
+    btnGoogle.addEventListener('click', async () => {
+      erro.textContent = '';
+      btnGoogle.disabled = true;
+      btnGoogleTexto.textContent = 'Abrindo o Google…';
+      try {
+        await entrarComGoogle();
+      } catch (e) {
+        erro.textContent = e.message || 'Não foi possível iniciar o login.';
+        btnGoogle.disabled = false;
+        btnGoogleTexto.textContent = 'Entrar com Google';
+      }
+    });
+
+    /* ---- Sair ---- */
+    document.getElementById('btn-sair').addEventListener('click', async () => {
+      try {
+        await sair();
+      } catch (e) {
+        toast('Não foi possível sair: ' + e.message);
+      }
+    });
+
+    /* ---- Drawer ---- */
+    const drawer = document.getElementById('drawer');
+    const btnMenu = document.getElementById('btn-menu');
+
+    function fecharDrawer() {
+      drawer.classList.add('hidden');
+      btnMenu.setAttribute('aria-expanded', 'false');
+    }
+
+    btnMenu.addEventListener('click', () => {
+      const aberto = !drawer.classList.contains('hidden');
+      drawer.classList.toggle('hidden', aberto);
+      btnMenu.setAttribute('aria-expanded', String(!aberto));
+    });
+
+    drawer.addEventListener('click', (ev) => {
+      if (ev.target === drawer) fecharDrawer();
+    });
+
+    drawer.querySelectorAll('a[data-rota]').forEach((a) => {
+      a.addEventListener('click', fecharDrawer);
+    });
+
+    /* ---- Notificações ---- */
+    document.getElementById('btn-notif').addEventListener('click', () => {
+      toast('Nenhuma notificação por enquanto.');
+    });
+
+    /* ---- Nome da casa ---- */
+    async function carregarCasa() {
+      const el = document.getElementById('casa-nome');
+      try {
+        const { data, error } = await sb.rpc('app_casa_nome');
+        if (error) throw error;
+        el.textContent = data || '—';
+      } catch (e) {
+        console.warn('app_casa_nome:', e);
+        el.textContent = '—';
+      }
+    }
+
+    document.getElementById('btn-casa').addEventListener('click', async () => {
+      const el = document.getElementById('casa-nome');
+      const atual = el.textContent.trim();
+      const resposta = window.prompt('Nome da casa (3 a 50 caracteres):', atual === '—' ? '' : atual);
+      if (resposta === null) return;
+
+      const nome = resposta.trim();
+      if (nome.length < 3 || nome.length > 50) {
+        toast('O nome da casa deve ter entre 3 e 50 caracteres.');
+        return;
+      }
+
+      try {
+        const { error } = await sb.rpc('app_atualizar_casa_nome', { p_nome: nome });
+        if (error) throw error;
+        el.textContent = nome;
+        toast('Nome da casa atualizado.');
+      } catch (e) {
+        toast('Não foi possível salvar: ' + e.message);
+      }
+    });
+
+    /* ---- Boot ---- */
     try {
       let sessao = await sessaoAtual();
 
@@ -168,6 +268,8 @@
         } catch (e) {
           console.warn(e);
         }
+
+        await carregarCasa();
 
         if (typeof window.renderizar === 'function') {
           try {
