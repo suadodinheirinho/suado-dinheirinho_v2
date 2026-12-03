@@ -129,162 +129,186 @@
     </p>
   </noscript>
 
-  <script type="module">
-    import { sessaoAtual, perfilAtual, entrarComGoogle, sair, exigirLogin } from './js/auth.js';
-    import { sb, capturarSessaoDaURL } from './js/supabase.js';
+  <script>
+    (function () {
+      var telaLogin = document.getElementById('tela-login');
+      var shell = document.getElementById('app-shell');
+      var erro = document.getElementById('login-erro');
+      var toastEl = document.getElementById('toast');
+      var toastTimer = null;
 
-    const telaLogin = document.getElementById('tela-login');
-    const shell = document.getElementById('app-shell');
-    const erro = document.getElementById('login-erro');
-    const btnGoogle = document.getElementById('btn-google');
-    const btnGoogleTexto = document.getElementById('btn-google-texto');
-    const toastEl = document.getElementById('toast');
-    let toastTimer = null;
-
-    function toast(mensagem) {
-      toastEl.textContent = mensagem;
-      toastEl.dataset.visivel = 'true';
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toastEl.dataset.visivel = 'false'; }, 3200);
-    }
-
-    function mostrarLogin(mensagem) {
-      shell.classList.add('hidden');
-      telaLogin.classList.remove('hidden');
-      if (mensagem) erro.textContent = mensagem;
-    }
-
-    function mostrarApp() {
-      telaLogin.classList.add('hidden');
-      shell.classList.remove('hidden');
-    }
-
-    /* ---- Login com Google ---- */
-    btnGoogle.addEventListener('click', async () => {
-      erro.textContent = '';
-      btnGoogle.disabled = true;
-      btnGoogleTexto.textContent = 'Abrindo o Google…';
-      try {
-        await entrarComGoogle();
-      } catch (e) {
-        erro.textContent = e.message || 'Não foi possível iniciar o login.';
-        btnGoogle.disabled = false;
-        btnGoogleTexto.textContent = 'Entrar com Google';
-      }
-    });
-
-    /* ---- Sair ---- */
-    document.getElementById('btn-sair').addEventListener('click', async () => {
-      try {
-        await sair();
-      } catch (e) {
-        toast('Não foi possível sair: ' + e.message);
-      }
-    });
-
-    /* ---- Drawer ---- */
-    const drawer = document.getElementById('drawer');
-    const btnMenu = document.getElementById('btn-menu');
-
-    function fecharDrawer() {
-      drawer.classList.add('hidden');
-      btnMenu.setAttribute('aria-expanded', 'false');
-    }
-
-    btnMenu.addEventListener('click', () => {
-      const aberto = !drawer.classList.contains('hidden');
-      drawer.classList.toggle('hidden', aberto);
-      btnMenu.setAttribute('aria-expanded', String(!aberto));
-    });
-
-    drawer.addEventListener('click', (ev) => {
-      if (ev.target === drawer) fecharDrawer();
-    });
-
-    drawer.querySelectorAll('a[data-rota]').forEach((a) => {
-      a.addEventListener('click', fecharDrawer);
-    });
-
-    /* ---- Notificações ---- */
-    document.getElementById('btn-notif').addEventListener('click', () => {
-      toast('Nenhuma notificação por enquanto.');
-    });
-
-    /* ---- Nome da casa ---- */
-    async function carregarCasa() {
-      const el = document.getElementById('casa-nome');
-      try {
-        const { data, error } = await sb.rpc('app_casa_nome');
-        if (error) throw error;
-        el.textContent = data || '—';
-      } catch (e) {
-        console.warn('app_casa_nome:', e);
-        el.textContent = '—';
-      }
-    }
-
-    document.getElementById('btn-casa').addEventListener('click', async () => {
-      const el = document.getElementById('casa-nome');
-      const atual = el.textContent.trim();
-      const resposta = window.prompt('Nome da casa (3 a 50 caracteres):', atual === '—' ? '' : atual);
-      if (resposta === null) return;
-
-      const nome = resposta.trim();
-      if (nome.length < 3 || nome.length > 50) {
-        toast('O nome da casa deve ter entre 3 e 50 caracteres.');
-        return;
+      function toast(mensagem) {
+        toastEl.textContent = mensagem;
+        toastEl.dataset.visivel = 'true';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.dataset.visivel = 'false'; }, 3200);
       }
 
-      try {
-        const { error } = await sb.rpc('app_atualizar_casa_nome', { p_nome: nome });
-        if (error) throw error;
-        el.textContent = nome;
-        toast('Nome da casa atualizado.');
-      } catch (e) {
-        toast('Não foi possível salvar: ' + e.message);
-      }
-    });
-
-    /* ---- Boot ---- */
-    try {
-      let sessao = await sessaoAtual();
-
-      if (!sessao) {
-        try {
-          sessao = await capturarSessaoDaURL();
-        } catch (e) {
-          erro.textContent = e.message;
-        }
+      function mostrarLogin(mensagem) {
+        shell.classList.add('hidden');
+        telaLogin.classList.remove('hidden');
+        if (mensagem) erro.textContent = mensagem;
       }
 
-      if (!exigirLogin(sessao)) {
-        mostrarLogin();
-      } else {
-        mostrarApp();
+      function mostrarApp() {
+        telaLogin.classList.add('hidden');
+        shell.classList.remove('hidden');
+      }
+
+      window.addEventListener('error', function (ev) {
+        console.error('[erro global]', ev.error || ev.message);
+      });
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        console.error('[promise rejeitada]', ev.reason);
+      });
+
+      (async function () {
+        var auth;
+        var supa;
 
         try {
-          const perfil = await perfilAtual();
-          document.getElementById('user-nome').textContent = perfil?.nome ?? '';
+          auth = await import('./js/auth.js');
+          supa = await import('./js/supabase.js');
         } catch (e) {
-          console.warn(e);
+          mostrarLogin('Falha ao carregar os módulos: ' + (e && e.message ? e.message : e));
+          console.error(e);
+          return;
         }
 
-        await carregarCasa();
+        var sb = supa.sb;
+        var btnGoogle = document.getElementById('btn-google');
+        var btnGoogleTexto = document.getElementById('btn-google-texto');
 
-        if (typeof window.renderizar === 'function') {
+        /* ---- Login com Google ---- */
+        btnGoogle.addEventListener('click', async function () {
+          erro.textContent = '';
+          btnGoogle.disabled = true;
+          btnGoogleTexto.textContent = 'Abrindo o Google…';
           try {
-            await window.renderizar();
+            await auth.entrarComGoogle();
           } catch (e) {
-            console.error(e);
+            erro.textContent = e.message || 'Não foi possível iniciar o login.';
+            btnGoogle.disabled = false;
+            btnGoogleTexto.textContent = 'Entrar com Google';
           }
-        } else {
-          console.warn('renderizar() não encontrado: main.js não está carregado.');
+        });
+
+        /* ---- Sair ---- */
+        document.getElementById('btn-sair').addEventListener('click', async function () {
+          try {
+            await auth.sair();
+          } catch (e) {
+            toast('Não foi possível sair: ' + e.message);
+          }
+        });
+
+        /* ---- Drawer ---- */
+        var drawer = document.getElementById('drawer');
+        var btnMenu = document.getElementById('btn-menu');
+
+        function fecharDrawer() {
+          drawer.classList.add('hidden');
+          btnMenu.setAttribute('aria-expanded', 'false');
         }
-      }
-    } catch (e) {
-      mostrarLogin('Falha ao iniciar: ' + e.message);
-      console.error(e);
-    }
+
+        btnMenu.addEventListener('click', function () {
+          var aberto = !drawer.classList.contains('hidden');
+          drawer.classList.toggle('hidden', aberto);
+          btnMenu.setAttribute('aria-expanded', String(!aberto));
+        });
+
+        drawer.addEventListener('click', function (ev) {
+          if (ev.target === drawer) fecharDrawer();
+        });
+
+        drawer.querySelectorAll('a[data-rota]').forEach(function (a) {
+          a.addEventListener('click', fecharDrawer);
+        });
+
+        /* ---- Notificações ---- */
+        document.getElementById('btn-notif').addEventListener('click', function () {
+          toast('Nenhuma notificação por enquanto.');
+        });
+
+        /* ---- Nome da casa ---- */
+        async function carregarCasa() {
+          var el = document.getElementById('casa-nome');
+          try {
+            var r = await sb.rpc('app_casa_nome');
+            if (r.error) throw r.error;
+            el.textContent = r.data || '—';
+          } catch (e) {
+            console.warn('app_casa_nome:', e);
+            el.textContent = '—';
+          }
+        }
+
+        document.getElementById('btn-casa').addEventListener('click', async function () {
+          var el = document.getElementById('casa-nome');
+          var atual = el.textContent.trim();
+          var resposta = window.prompt('Nome da casa (3 a 50 caracteres):', atual === '—' ? '' : atual);
+          if (resposta === null) return;
+
+          var nome = resposta.trim();
+          if (nome.length < 3 || nome.length > 50) {
+            toast('O nome da casa deve ter entre 3 e 50 caracteres.');
+            return;
+          }
+
+          try {
+            var r = await sb.rpc('app_atualizar_casa_nome', { p_nome: nome });
+            if (r.error) throw r.error;
+            el.textContent = nome;
+            toast('Nome da casa atualizado.');
+          } catch (e) {
+            toast('Não foi possível salvar: ' + e.message);
+          }
+        });
+
+        /* ---- Boot ---- */
+        try {
+          var sessao = await auth.sessaoAtual();
+
+          if (!sessao) {
+            try {
+              sessao = await supa.capturarSessaoDaURL();
+            } catch (e) {
+              erro.textContent = e.message;
+            }
+          }
+
+          if (!auth.exigirLogin(sessao)) {
+            mostrarLogin();
+            return;
+          }
+
+          mostrarApp();
+
+          try {
+            var perfil = await auth.perfilAtual();
+            document.getElementById('user-nome').textContent = perfil ? perfil.nome : '';
+          } catch (e) {
+            console.warn(e);
+          }
+
+          await carregarCasa();
+
+          if (typeof window.renderizar === 'function') {
+            try {
+              await window.renderizar();
+            } catch (e) {
+              console.error(e);
+            }
+          } else {
+            console.warn('renderizar() não encontrado: main.js não está carregado.');
+          }
+        } catch (e) {
+          mostrarLogin('Falha ao iniciar: ' + e.message);
+          console.error(e);
+        }
+      })();
+    })();
   </script>
 </body>
 </html>

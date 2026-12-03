@@ -1,34 +1,15 @@
+// public/js/auth.js
+// Módulo de autenticação. Sem efeito colateral no import:
+// nenhuma consulta ao DOM aqui, apenas funções exportadas.
 import { sb } from './supabase.js';
 
-const $ = (id) => document.getElementById(id);
+/* ---------------- utilidades ---------------- */
 
-const estado = { email: '' };
-
-function erro(id, mensagem, ok = false) {
-  const el = $(id);
-  if (!el) return;
-  el.textContent = mensagem || '';
-  el.classList.toggle('ok', Boolean(mensagem) && ok);
-}
-
-function limparErros() {
-  erro('erro-entrar', '');
-  erro('erro-criar', '');
-  erro('erro-codigo', '');
-}
-
-function travar(bloqueado) {
-  document.querySelectorAll('button, input').forEach((el) => {
-    if (el.dataset.sempreAtivo === 'true') return;
-    el.disabled = bloqueado;
-  });
-}
-
-function traduzir(mensagem) {
+export function traduzir(mensagem) {
   const m = String(mensagem || '').toLowerCase();
   if (m.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (m.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
-  if (m.includes('user already registered')) return 'Este e-mail já tem conta. Use a aba Entrar.';
+  if (m.includes('user already registered')) return 'Este e-mail já tem conta. Use a opção Entrar.';
   if (m.includes('password should be at least')) return 'A senha precisa ter no mínimo 8 caracteres.';
   if (m.includes('token has expired') || m.includes('expired')) return 'O código expirou. Peça um novo.';
   if (m.includes('invalid token') || m.includes('otp')) return 'Código inválido. Confira os 6 dígitos.';
@@ -38,187 +19,120 @@ function traduzir(mensagem) {
   return mensagem || 'Não foi possível concluir.';
 }
 
-function mostrarPainel(nome) {
-  const entrar = nome === 'entrar';
-  const criar = nome === 'criar';
-  const codigo = nome === 'codigo';
-
-  $('abas').hidden = codigo;
-  $('form-entrar').hidden = !entrar;
-  $('form-criar').hidden = !criar;
-  $('bloco-google').hidden = codigo;
-  $('form-codigo').hidden = !codigo;
-
-  $('aba-entrar').setAttribute('aria-selected', String(entrar));
-  $('aba-criar').setAttribute('aria-selected', String(criar));
-
-  limparErros();
+function falha(mensagem) {
+  return new Error(traduzir(mensagem));
 }
 
-function irParaResumo() {
-  window.location.replace('resumo.html');
+/* ---------------- sessão ---------------- */
+
+export async function sessaoAtual() {
+  const { data, error } = await sb.auth.getSession();
+  if (error) throw falha(error.message);
+  return data.session ?? null;
 }
 
-async function entrar() {
-  const email = $('login-email').value.trim().toLowerCase();
-  const senha = $('login-senha').value;
-
-  if (!email.includes('@')) return erro('erro-entrar', 'Informe um e-mail válido.');
-  if (!senha) return erro('erro-entrar', 'Informe sua senha.');
-
-  travar(true);
-  erro('erro-entrar', 'Entrando...', true);
-
-  const { error } = await sb.auth.signInWithPassword({ email, password: senha });
-
-  travar(false);
-
-  if (error) {
-    if (/confirm/i.test(error.message)) {
-      estado.email = email;
-      $('codigo-email').textContent = email;
-      $('codigo').value = '';
-      mostrarPainel('codigo');
-      return erro('erro-codigo', 'Confirme seu e-mail com o código enviado.', true);
-    }
-    return erro('erro-entrar', traduzir(error.message));
-  }
-
-  irParaResumo();
+export function exigirLogin(sessao) {
+  return Boolean(sessao && sessao.user);
 }
 
-async function criarConta() {
-  const nome = $('criar-nome').value.trim();
-  const email = $('criar-email').value.trim().toLowerCase();
-  const senha = $('criar-senha').value;
-  const senha2 = $('criar-senha2').value;
+export async function perfilAtual() {
+  const { data, error } = await sb.auth.getUser();
+  if (error) throw falha(error.message);
 
-  if (nome.length < 2) return erro('erro-criar', 'Informe seu nome.');
-  if (!email.includes('@')) return erro('erro-criar', 'Informe um e-mail válido.');
-  if (senha.length < 8) return erro('erro-criar', 'A senha precisa ter no mínimo 8 caracteres.');
-  if (senha !== senha2) return erro('erro-criar', 'As senhas não conferem.');
+  const u = data.user;
+  if (!u) return null;
 
-  travar(true);
-  erro('erro-criar', 'Criando conta...', true);
+  const meta = u.user_metadata || {};
+  const bruto = meta.full_name || meta.name || meta.nome || '';
+  const nome = String(bruto).trim() || (u.email ? u.email.split('@')[0] : '');
 
-  const { data, error } = await sb.auth.signUp({
-    email,
-    password: senha,
-    options: { data: { full_name: nome } }
-  });
-
-  travar(false);
-
-  if (error) return erro('erro-criar', traduzir(error.message));
-
-  if (data.session) {
-    irParaResumo();
-    return;
-  }
-
-  estado.email = email;
-  $('codigo-email').textContent = email;
-  $('codigo').value = '';
-  mostrarPainel('codigo');
-  erro('erro-codigo', 'Enviamos um código de 6 dígitos para o seu e-mail.', true);
+  return {
+    id: u.id,
+    email: u.email ?? '',
+    nome,
+    avatar: meta.avatar_url ?? null
+  };
 }
 
-async function confirmarCodigo() {
-  const token = $('codigo').value.replace(/\D/g, '');
+/* ---------------- Google ---------------- */
 
-  if (token.length !== 6) return erro('erro-codigo', 'Digite os 6 dígitos do código.');
-  if (!estado.email) return erro('erro-codigo', 'Volte e informe o e-mail novamente.');
-
-  travar(true);
-  erro('erro-codigo', 'Validando código...', true);
-
-  const { data, error } = await sb.auth.verifyOtp({
-    email: estado.email,
-    token,
-    type: 'signup'
-  });
-
-  travar(false);
-
-  if (error) return erro('erro-codigo', traduzir(error.message));
-  if (!data.session) {
-    return erro('erro-codigo', 'Código aceito, mas a sessão não foi criada. Entre com e-mail e senha.');
-  }
-
-  irParaResumo();
-}
-
-async function reenviarCodigo() {
-  if (!estado.email) return erro('erro-codigo', 'Volte e informe o e-mail novamente.');
-
-  travar(true);
-  erro('erro-codigo', 'Reenviando...', true);
-
-  const { error } = await sb.auth.resend({ type: 'signup', email: estado.email });
-
-  travar(false);
-
-  if (error) return erro('erro-codigo', traduzir(error.message));
-  erro('erro-codigo', 'Novo código enviado. Confira a caixa de entrada e o spam.', true);
-}
-
-async function entrarComGoogle() {
-  travar(true);
-  erro('erro-entrar', 'Abrindo o Google...', true);
+export async function entrarComGoogle(destino) {
+  const redirectTo = destino || (window.location.origin + '/index.html');
 
   const { error } = await sb.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: window.location.origin + '/resumo.html',
+      redirectTo,
       queryParams: { prompt: 'select_account' }
     }
   });
 
-  if (error) {
-    travar(false);
-    erro('erro-entrar', traduzir(error.message));
-  }
+  if (error) throw falha(error.message);
 }
 
-$('ano').textContent = new Date().getFullYear();
+export async function sair() {
+  const { error } = await sb.auth.signOut();
+  if (error) throw falha(error.message);
+  window.location.replace('./index.html');
+}
 
-$('aba-entrar').addEventListener('click', () => mostrarPainel('entrar'));
-$('aba-criar').addEventListener('click', () => mostrarPainel('criar'));
+/* ---------------- e-mail e senha ---------------- */
 
-$('form-entrar').addEventListener('submit', (evento) => {
-  evento.preventDefault();
-  entrar();
-});
+export async function entrarComEmail(email, senha) {
+  const mail = String(email || '').trim().toLowerCase();
+  if (!mail.includes('@')) throw new Error('Informe um e-mail válido.');
+  if (!senha) throw new Error('Informe sua senha.');
 
-$('form-criar').addEventListener('submit', (evento) => {
-  evento.preventDefault();
-  criarConta();
-});
+  const { data, error } = await sb.auth.signInWithPassword({ email: mail, password: senha });
+  if (error) throw falha(error.message);
+  return data.session ?? null;
+}
 
-$('form-codigo').addEventListener('submit', (evento) => {
-  evento.preventDefault();
-  confirmarCodigo();
-});
+export async function criarConta({ nome, email, senha }) {
+  const nomeLimpo = String(nome || '').trim();
+  const mail = String(email || '').trim().toLowerCase();
 
-$('btn-voltar').addEventListener('click', () => mostrarPainel('entrar'));
-$('btn-reenviar').addEventListener('click', reenviarCodigo);
-$('btn-google').addEventListener('click', entrarComGoogle);
+  if (nomeLimpo.length < 2) throw new Error('Informe seu nome.');
+  if (!mail.includes('@')) throw new Error('Informe um e-mail válido.');
+  if (String(senha || '').length < 8) throw new Error('A senha precisa ter no mínimo 8 caracteres.');
 
-$('codigo').addEventListener('input', (evento) => {
-  evento.target.value = evento.target.value.replace(/\D/g, '').slice(0, 6);
-});
-
-document.querySelectorAll('[data-olho]').forEach((botao) => {
-  botao.addEventListener('click', () => {
-    const input = $(botao.dataset.olho);
-    const mostrar = input.type === 'password';
-    input.type = mostrar ? 'text' : 'password';
-    botao.classList.toggle('ativo', mostrar);
-    botao.setAttribute('aria-label', mostrar ? 'Ocultar senha' : 'Mostrar senha');
+  const { data, error } = await sb.auth.signUp({
+    email: mail,
+    password: senha,
+    options: { data: { full_name: nomeLimpo } }
   });
-});
 
-(async () => {
-  const { data } = await sb.auth.getSession();
-  if (data.session) irParaResumo();
-})();
+  if (error) throw falha(error.message);
+
+  return {
+    sessao: data.session ?? null,
+    precisaCodigo: !data.session
+  };
+}
+
+export async function confirmarCodigo(email, token) {
+  const mail = String(email || '').trim().toLowerCase();
+  const codigo = String(token || '').replace(/\D/g, '');
+
+  if (codigo.length !== 6) throw new Error('Digite os 6 dígitos do código.');
+  if (!mail.includes('@')) throw new Error('Informe o e-mail novamente.');
+
+  const { data, error } = await sb.auth.verifyOtp({
+    email: mail,
+    token: codigo,
+    type: 'signup'
+  });
+
+  if (error) throw falha(error.message);
+  if (!data.session) throw new Error('Código aceito, mas a sessão não foi criada. Entre com e-mail e senha.');
+  return data.session;
+}
+
+export async function reenviarCodigo(email) {
+  const mail = String(email || '').trim().toLowerCase();
+  if (!mail.includes('@')) throw new Error('Informe o e-mail novamente.');
+
+  const { error } = await sb.auth.resend({ type: 'signup', email: mail });
+  if (error) throw falha(error.message);
+  return true;
+}
