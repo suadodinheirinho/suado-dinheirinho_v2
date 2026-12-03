@@ -123,6 +123,28 @@ export async function transferenciasListar(inicio, fim, bancoId = null) {
   return { transferencias: extrairLista(dado).map(paraTransferencia) };
 }
 
+// Rateio (web_transacao_divisoes) dos lançamentos listados.
+export async function divisoesListar(ids) {
+  const lista = (ids || []).map(Number).filter((n) => Number.isFinite(n));
+  if (!lista.length) return null;
+
+  const tentativas = [
+    ['web_transacoes_responsaveis', { p_ids: lista }],
+    ['app_transacoes_responsaveis', { p_ids: lista }],
+    ['web_transacao_divisoes_listar', { p_ids: lista }]
+  ];
+
+  for (let i = 0; i < tentativas.length; i += 1) {
+    try {
+      return await chamar(tentativas[i][0], tentativas[i][1]);
+    } catch (e) {
+      if (!rpcAusente(e && e.message)) throw e;
+    }
+  }
+
+  return null;
+}
+
 // Tenta as RPCs de membros/usuários da casa. Se nenhuma existir, devolve null
 // e o frontend cai no usuário da sessão.
 export async function pessoasListar() {

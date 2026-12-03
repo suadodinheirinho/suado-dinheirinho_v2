@@ -1,11 +1,11 @@
 // public/js/transferencias.js
 // Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
-// Sem agrupamento por data. Mantém o nome do módulo e das exportações
-// para não quebrar o import de resumo.js.
+// Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
 import {
   transacoesListar,
   transacaoAlternarStatus,
   transacaoExcluir,
+  divisoesListar,
   pessoasListar,
   usuarioAtual
 } from './dados.js';
@@ -154,40 +154,48 @@ function bancoLado(t, chaves) {
   };
 }
 
-function pessoaLado(t) {
-  const bruto = campo(t, ['responsavel', 'usuario', 'membro', 'pessoa'], null);
+function pessoaDe(bruto) {
+  const id = String(pegar(bruto, ['usuario_id', 'id', 'membro_id', 'user_id', 'pessoa_id'], '') || '');
+  const nome = String(pegar(bruto, [
+    'nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido',
+    'usuario_nome', 'responsavel_nome', 'email'
+  ], '') || '');
+  const avatar = String(pegar(bruto, [
+    'avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem', 'url_foto',
+    'usuario_avatar', 'responsavel_avatar'
+  ], '') || '');
+  const valor = num(pegar(bruto, ['valor_responsavel', 'valor', 'valor_divisao', 'parte', 'share'], 0));
 
-  let id = '';
-  let nome = '';
-  let avatar = '';
+  return { id, nome, avatar, valor };
+}
 
-  if (bruto && typeof bruto === 'object') {
-    id = String(pegar(bruto, ['id', 'usuario_id', 'uuid', 'membro_id'], '') || '');
-    nome = String(pegar(bruto, ['nome', 'nome_completo', 'full_name', 'name', 'display_name', 'email'], '') || '');
-    avatar = String(pegar(bruto, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem'], '') || '');
-  } else if (bruto) {
-    nome = String(bruto);
+function responsaveisLado(t) {
+  const bruto = campo(t, [
+    'divisoes', 'divisoes_usuarios', 'responsaveis', 'participantes',
+    'rateio', 'split', 'divisao'
+  ], null);
+
+  const out = [];
+
+  if (Array.isArray(bruto)) {
+    bruto.forEach((d) => {
+      const p = pessoaDe(d);
+      if (!p.id && !p.nome) return;
+      out.push(p);
+    });
   }
 
-  if (!id) {
-    id = String(campo(t, ['responsavel_id', 'usuario_id', 'membro_id', 'user_id'], '') || '');
+  if (!out.length) {
+    const unico = pessoaDe({
+      usuario_id: campo(t, ['responsavel_id', 'usuario_id', 'membro_id', 'user_id'], ''),
+      nome: campo(t, ['responsavel_nome', 'usuario_nome', 'membro_nome', 'responsavel'], ''),
+      avatar: campo(t, ['responsavel_avatar', 'usuario_avatar', 'avatar_url'], ''),
+      valor: campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total'], 0)
+    });
+    if (unico.id || unico.nome || unico.avatar) out.push(unico);
   }
 
-  if (!nome) {
-    nome = String(campo(t, [
-      'responsavel_nome', 'usuario_nome', 'membro_nome',
-      'nome_responsavel', 'responsavel_email', 'usuario_email'
-    ], '') || '');
-  }
-
-  if (!avatar) {
-    avatar = String(campo(t, [
-      'responsavel_avatar', 'usuario_avatar', 'avatar_url',
-      'responsavel_foto', 'foto_url', 'usuario_foto'
-    ], '') || '');
-  }
-
-  return { id, nome, avatar };
+  return out;
 }
 
 const CHAVES_BANCO = {
@@ -228,42 +236,8 @@ function mapaPessoas(dado) {
   return mapa;
 }
 
-function resolverResponsavel(t, mapa, eu) {
-  const r = t.responsavel;
-  const chave = String(r.id || '');
-
-  const daBase = chave ? mapa.get(chave) : null;
-  if (daBase) {
-    if (!r.nome && daBase.nome) r.nome = daBase.nome;
-    if (!r.avatar && daBase.avatar) r.avatar = daBase.avatar;
-  }
-
-  const ehEu = Boolean(eu) && (
-    (chave && (chave === String(eu.id || '') || chave === String(eu.email || ''))) ||
-    (!chave && !r.nome)
-  );
-
-  if (ehEu) {
-    if (!r.nome && eu.nome) r.nome = eu.nome;
-    if (!r.avatar && eu.avatar) r.avatar = eu.avatar;
-  }
-
-  if (!r.nome && mapa.size === 1) {
-    const unico = Array.from(mapa.values())[0];
-    if (unico.nome) r.nome = unico.nome;
-    if (!r.avatar && unico.avatar) r.avatar = unico.avatar;
-  }
-
-  if (!r.avatar && eu && eu.avatar && r.nome && eu.nome &&
-      r.nome.trim().toLowerCase() === eu.nome.trim().toLowerCase()) {
-    r.avatar = eu.avatar;
-  }
-}
-
-function normalizar(dado, pessoas, eu) {
-  const mapa = mapaPessoas(pessoas);
-
-  const itens = lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
+function normalizar(dado) {
+  return lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
     .map((t) => {
       const tipo = tipoDe(campo(t, ['tipo', 'natureza', 'tipo_transacao'], 'despesa'));
 
@@ -278,14 +252,75 @@ function normalizar(dado, pessoas, eu) {
         subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
         banco: bancoLado(t, CHAVES_BANCO),
         destino: bancoLado(t, CHAVES_DESTINO),
-        responsavel: pessoaLado(t)
+        responsaveis: responsaveisLado(t),
+        responsavel: null
       };
     })
-    .filter((t) => t.id);
+    .filter((t) => t.id)
+    .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+}
 
-  itens.forEach((t) => resolverResponsavel(t, mapa, eu));
+// Sobrepõe o rateio vindo de web_transacoes_responsaveis.
+function aplicarDivisoes(itens, dado) {
+  if (!dado) return;
 
-  return itens.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+  const mapa = new Map();
+
+  lista(dado, ['divisoes', 'responsaveis', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((d) => {
+      const tid = String(pegar(d, ['transacao_id', 'id_transacao', 'transacao'], '') || '');
+      if (!tid) return;
+
+      const p = pessoaDe(d);
+      if (!p.id && !p.nome) return;
+
+      if (!mapa.has(tid)) mapa.set(tid, []);
+      mapa.get(tid).push(p);
+    });
+
+  if (!mapa.size) return;
+
+  itens.forEach((t) => {
+    const achado = mapa.get(t.id);
+    if (!achado || !achado.length) return;
+    t.responsaveis = achado;
+  });
+}
+
+function resolverResponsaveis(itens, mapa, eu) {
+  itens.forEach((t) => {
+    if (!t.responsaveis.length) {
+      t.responsaveis.push({ id: '', nome: '', avatar: '', valor: 0 });
+    }
+
+    t.responsaveis.forEach((r) => {
+      const chave = String(r.id || '');
+      const daBase = chave ? mapa.get(chave) : null;
+
+      if (daBase) {
+        if (!r.nome && daBase.nome) r.nome = daBase.nome;
+        if (!r.avatar && daBase.avatar) r.avatar = daBase.avatar;
+      }
+
+      const ehEu = Boolean(eu) && (
+        (chave && (chave === String(eu.id || '') || chave === String(eu.email || ''))) ||
+        (!chave && !r.nome)
+      );
+
+      if (ehEu) {
+        if (!r.nome && eu.nome) r.nome = eu.nome;
+        if (!r.avatar && eu.avatar) r.avatar = eu.avatar;
+      }
+    });
+
+    if (t.responsaveis.length === 1 && !t.responsaveis[0].nome && mapa.size === 1) {
+      const unico = Array.from(mapa.values())[0];
+      if (unico.nome) t.responsaveis[0].nome = unico.nome;
+      if (!t.responsaveis[0].avatar && unico.avatar) t.responsaveis[0].avatar = unico.avatar;
+    }
+
+    t.responsavel = t.responsaveis[0];
+  });
 }
 
 /* ==== status ==== */
@@ -335,6 +370,40 @@ function avatarPessoaHtml(r) {
 
   return '<span class="conta-avatar conta-avatar--pessoa"' + titulo + ' aria-hidden="true">' +
     '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
+}
+
+function avataresPessoaHtml(listaPessoas) {
+  if (!listaPessoas.length) {
+    return '<span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">' +
+      '<span class="conta-avatar__letra">👤</span></span>';
+  }
+
+  const visiveis = listaPessoas.slice(0, 3);
+  const resto = listaPessoas.length - visiveis.length;
+  const nomes = listaPessoas.map((r) => r.nome).filter(Boolean).join(', ');
+
+  return '<span class="resp-grupo"' + (nomes ? ' title="' + esc(nomes) + '"' : '') + '>' +
+    visiveis.map(avatarPessoaHtml).join('') +
+    (resto > 0
+      ? '<span class="conta-avatar conta-avatar--pessoa resp-grupo__mais" aria-hidden="true">' +
+        '<span class="conta-avatar__letra">+' + resto + '</span></span>'
+      : '') +
+    '</span>';
+}
+
+function responsavelCelula(t) {
+  const listaPessoas = t.responsaveis;
+  const nomes = listaPessoas.map((r) => r.nome).filter(Boolean);
+
+  let rotulo = '—';
+  if (nomes.length === 1) rotulo = nomes[0];
+  else if (nomes.length > 1) rotulo = nomes[0] + ' +' + (nomes.length - 1);
+  else if (listaPessoas.length === 1 && listaPessoas[0].id) rotulo = '#' + listaPessoas[0].id;
+
+  return '<div class="conta-linha">' +
+    avataresPessoaHtml(listaPessoas) +
+    '<span class="conta-nome">' + esc(rotulo) + '</span>' +
+    '</div>';
 }
 
 function bancoCelula(t) {
@@ -390,11 +459,7 @@ function linhaHtml(t) {
         ${bancoCelula(t)}
       </td>
       <td class="col-cat">${categoriaCelula(t)}</td>
-      <td class="col-resp">
-        <div class="conta-linha">
-          ${avatarPessoaHtml(t.responsavel)}
-        </div>
-      </td>
+      <td class="col-resp">${responsavelCelula(t)}</td>
       <td class="num col-valor">${valorCelula(t)}</td>
       <td class="col-acoes">
         <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" title="Editar" aria-label="Editar">
@@ -496,7 +561,7 @@ function filtrar() {
     if (estado.status && chaveStatus(t.status) !== chaveStatus(estado.status)) return false;
     if (estado.categoria && t.categoria !== estado.categoria) return false;
     if (estado.subcategoria && t.subcategoria !== estado.subcategoria) return false;
-    if (estado.responsavel && t.responsavel.id !== estado.responsavel) return false;
+    if (estado.responsavel && !t.responsaveis.some((r) => r.id === estado.responsavel)) return false;
     if (estado.banco && t.banco.id !== estado.banco && t.destino.id !== estado.banco) return false;
     if (!termo) return true;
 
@@ -507,7 +572,7 @@ function filtrar() {
       rotuloTipo(t.tipo),
       t.banco.nome,
       t.destino.nome,
-      t.responsavel.nome,
+      t.responsaveis.map((r) => r.nome).join(' '),
       brl(t.valor),
       String(t.valor).replace('.', ','),
       brDataCurta(t.data)
@@ -570,9 +635,17 @@ function atualizarOpcoes() {
 
   preencherSelect('[data-lanc-subcategoria]', 'Todas as subcategorias', listaSubs, estado.subcategoria);
 
-  preencherSelect('[data-lanc-responsavel]', 'Todos',
-    vistos((t) => (t.responsavel.id ? { valor: t.responsavel.id, rotulo: t.responsavel.nome || 'Sem nome' } : null)),
-    estado.responsavel);
+  const pessoas = [];
+  estado.itens.forEach((t) => {
+    t.responsaveis.forEach((r) => {
+      if (!r.id) return;
+      if (pessoas.some((o) => o.valor === r.id)) return;
+      pessoas.push({ valor: r.id, rotulo: r.nome || 'Membro #' + r.id });
+    });
+  });
+  pessoas.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+
+  preencherSelect('[data-lanc-responsavel]', 'Todos', pessoas, estado.responsavel);
 
   const contas = [];
   estado.itens.forEach((t) => {
@@ -673,6 +746,27 @@ function pintarTabela() {
 
 /* ==== detalhe ==== */
 
+function responsaveisDetalheHtml(t) {
+  const listaPessoas = t.responsaveis;
+  if (!listaPessoas.length) return '';
+
+  const linhas = listaPessoas.map((r) => `
+    <div class="conta-linha resp-linha">
+      ${avatarPessoaHtml(r)}
+      <span class="conta-nome">${esc(r.nome || (r.id ? '#' + r.id : '—'))}</span>
+      ${r.valor ? '<span class="resp-linha__valor">' + brl(r.valor) + '</span>' : ''}
+    </div>`).join('');
+
+  return `
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Responsáveis</span>
+        <span class="dia-secao__meta">${listaPessoas.length}</span>
+      </div>
+      ${linhas}
+    </div>`;
+}
+
 function detalheHtml(t) {
   const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
   const sub = t.subcategoria ? rotuloCategoria(t.subcategoria) : '';
@@ -707,15 +801,7 @@ function detalheHtml(t) {
       </div>
     </div>
 
-    <div class="dia-secao">
-      <div class="dia-secao__topo">
-        <span class="dia-secao__titulo">Responsável</span>
-      </div>
-      <div class="conta-linha">
-        ${avatarPessoaHtml(t.responsavel)}
-        <span class="conta-nome">${esc(t.responsavel.nome || '—')}</span>
-      </div>
-    </div>`;
+    ${responsaveisDetalheHtml(t)}`;
 }
 
 function modalShell() {
@@ -923,7 +1009,16 @@ export async function renderTransferencias(ctx) {
 
     if (estado.ctx !== ctx) return;
 
-    estado.itens = normalizar(dado, pessoas, eu);
+    estado.itens = normalizar(dado);
+
+    const ids = estado.itens.map((t) => t.id).filter(Boolean);
+    const divisoes = await divisoesListar(ids).catch(() => null);
+
+    if (estado.ctx !== ctx) return;
+
+    aplicarDivisoes(estado.itens, divisoes);
+    resolverResponsaveis(estado.itens, mapaPessoas(pessoas), eu);
+
     estado.erro = null;
     estado.erroCodigo = null;
   } catch (e) {
