@@ -132,6 +132,30 @@ function categoriaExiste(tipo, chave) {
   return gruposDoTipo(tipo).some((g) => g.categorias.some((c) => c.chave === chave));
 }
 
+/* ==== formas de pagamento ==== */
+
+const FORMAS_PAGAMENTO = [
+  { chave: 'pix', rotulo: 'Pix' },
+  { chave: 'dinheiro', rotulo: 'Dinheiro' },
+  { chave: 'debito', rotulo: 'Cartão de débito' },
+  { chave: 'credito', rotulo: 'Cartão de crédito' },
+  { chave: 'boleto', rotulo: 'Boleto' },
+  { chave: 'transferencia', rotulo: 'Transferência bancária' },
+  { chave: 'vale', rotulo: 'Vale alimentação/refeição' }
+];
+
+function opcoesFormaPagamento() {
+  return ['<option value="">Não informar</option>']
+    .concat(FORMAS_PAGAMENTO.map((f) =>
+      '<option value="' + esc(f.chave) + '">' + esc(f.rotulo) + '</option>'))
+    .join('');
+}
+
+function formaPagamentoExiste(chave) {
+  if (!chave) return false;
+  return FORMAS_PAGAMENTO.some((f) => f.chave === chave);
+}
+
 /* ==== montagem ==== */
 
 function montar() {
@@ -196,6 +220,11 @@ function montar() {
             <label class="campo campo--largo">
               <span class="campo__rotulo">Conta</span>
               <select name="banco"><option value="">Selecione a conta</option></select>
+            </label>
+
+            <label class="campo campo--largo">
+              <span class="campo__rotulo">Forma de pagamento</span>
+              <select name="forma_pagamento">${opcoesFormaPagamento()}</select>
             </label>
           </div>
 
@@ -357,6 +386,23 @@ function sincronizarStatus() {
   if (!alvo.value) alvo.value = 'previsto';
 }
 
+function sincronizarFormaPagamento(selecionada) {
+  const alvo = campo('forma_pagamento');
+  if (!alvo) return;
+
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+  const atual = selecionada === undefined ? alvo.value : selecionada;
+
+  if (tipo === 'transferencia') {
+    alvo.value = 'transferencia';
+    alvo.disabled = true;
+    return;
+  }
+
+  alvo.disabled = false;
+  alvo.value = formaPagamentoExiste(atual) ? atual : '';
+}
+
 function sincronizarTipo() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
 
@@ -364,6 +410,7 @@ function sincronizarTipo() {
   else removerDestino();
 
   sincronizarStatus();
+  sincronizarFormaPagamento();
 }
 
 /* ==== rateio ==== */
@@ -560,12 +607,13 @@ function mesclar(item, completo) {
   return {
     id: base.id,
     tipo: String(pegar(completo, ['tipo'], base.tipo) || 'despesa'),
-    data: String(pegar(completo, ['data', 'data_ref', 'dia'], base.data) || '').slice(0, 10),
+    data: String(pegar(completo, ['data', 'data_ref', 'dia', 'data_transacao'], base.data) || '').slice(0, 10),
     valor: num(pegar(completo, ['valor', 'valor_total', 'total'], base.valor)),
     descricao: String(pegar(completo, ['descricao', 'historico', 'observacao'], base.descricao) || ''),
     categoria: String(pegar(completo, ['categoria', 'categoria_text'], base.categoria) || ''),
     subcategoria: String(pegar(completo, ['subcategoria', 'subcategoria_text'], base.subcategoria) || ''),
     status: String(pegar(completo, ['status', 'situacao'], base.status) || 'previsto'),
+    forma_pagamento: String(pegar(completo, ['forma_pagamento', 'forma_pgto'], base.forma_pagamento) || ''),
     banco: base.banco || {
       id: String(pegar(completo, ['banco_id', 'conta_id'], '') || ''),
       nome: ''
@@ -612,6 +660,8 @@ function preencherCampos(fonte) {
       ? 'realizado'
       : (item.status || 'previsto');
   }
+
+  sincronizarFormaPagamento(item.forma_pagamento || '');
 
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
   const total = num(item.valor);
@@ -667,6 +717,12 @@ function coletar() {
 
   const bancoId = campo('banco') && campo('banco').value ? Number(campo('banco').value) : null;
 
+  const formaPagamento = transferencia
+    ? 'transferencia'
+    : (campo('forma_pagamento') && campo('forma_pagamento').value
+      ? campo('forma_pagamento').value
+      : null);
+
   const dados = {
     tipo,
     data,
@@ -679,6 +735,7 @@ function coletar() {
     subcategoria,
     subcategoria_text: subcategoria,
     banco_id: bancoId,
+    forma_pagamento: formaPagamento,
     status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto')
   };
 
@@ -774,7 +831,7 @@ async function enviar(ev) {
     }
 
     fecharFormulario();
-    if (aoSalvar) await aoSalvar();
+    if (aoSalvo) await aoSalvo();
   } catch (e) {
     console.warn('[lançamento] falhou', dados, e);
     mostrarErro(e && e.message ? e.message : String(e));
