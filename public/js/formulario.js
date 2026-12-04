@@ -684,6 +684,12 @@ function coletar() {
     }));
   }
 
+  // O RPC web_salvar_transacao pode ler o total por outro nome de chave.
+  // Mandamos os apelidos com o mesmo número para não depender do nome exato.
+  dados.valor_total = valor;
+  dados.total = valor;
+  dados.conta_id = dados.banco_id;
+
   return dados;
 }
 
