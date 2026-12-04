@@ -2863,3 +2863,72 @@ button.lanc-novo:active { transform: translateY(1px); }
   .notif-painel{position:fixed;top:64px;left:12px;right:12px;width:auto}
   .linha-transacao__pagamento{justify-content:flex-start}
 }
+
+/* ---- cabeçalho: sino, avatar e painel de notificações ---- */
+.notif-wrap{position:relative;display:inline-flex;align-items:center}
+
+.topo__btn--sino{
+  position:relative;
+  display:inline-flex;align-items:center;justify-content:center;
+  width:34px;height:34px;padding:0;margin:0;
+  background:transparent;
+  border:1px solid rgba(255,255,255,.22);
+  border-radius:50%;
+  color:#fff;cursor:pointer;
+  transition:background var(--transicao),border-color var(--transicao);
+}
+.topo__btn--sino:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.4)}
+.topo__btn--sino svg{width:16px;height:16px;flex:0 0 16px}
+
+.notif-badge{
+  position:absolute;top:-4px;right:-4px;
+  min-width:16px;height:16px;padding:0 4px;
+  border-radius:999px;background:var(--vermelho);color:#fff;
+  font-size:10px;font-weight:700;line-height:16px;text-align:center;
+}
+.notif-badge[hidden]{display:none}
+
+.notif-painel{
+  position:absolute;top:calc(100% + 8px);right:0;z-index:60;
+  width:320px;max-height:380px;overflow:auto;
+  background:var(--superficie);
+  border:1px solid var(--linha);
+  border-radius:12px;
+  box-shadow:0 12px 32px rgba(20,40,75,.16);
+}
+.notif-painel[hidden]{display:none}
+.notif-painel__topo{padding:12px 14px;border-bottom:1px solid var(--linha);font-size:13px;color:var(--texto)}
+.notif-painel__lista{display:flex;flex-direction:column}
+.notif-item{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border:0;
+  border-bottom:1px solid var(--linha);background:transparent;text-align:left;cursor:pointer}
+.notif-item:hover{background:var(--fundo)}
+.notif-item__titulo{font-size:13px;font-weight:600;color:var(--texto)}
+.notif-item__msg{font-size:12px;color:var(--texto-2)}
+.notif-item__data{font-size:11px;color:var(--texto-3)}
+.notif-vazio{padding:16px 14px;font-size:12px;color:var(--texto-3);text-align:center}
+
+/* avatar do usuário: foto do Google ou iniciais */
+.avatar{overflow:hidden}
+.avatar img,
+img#user-avatar{
+  display:block;
+  width:32px;height:32px;flex:0 0 32px;
+  border-radius:50%;
+  object-fit:cover;
+  border:1px solid rgba(255,255,255,.28);
+  background:rgba(255,255,255,.12);
+}
+span#user-avatar{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:32px;height:32px;flex:0 0 32px;
+  border-radius:50%;
+  background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.28);
+  color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em;
+  text-transform:uppercase;
+}
+
+/* ---- status de pagamento parcial (variáveis ausentes) ---- */
+.status-pagamento--pago{background:#DCFCE7;color:var(--verde)}
+.status-pagamento--parcial{background:#FEF3C7;color:var(--ambar)}
+.status-pagamento--em_aberto{background:var(--fundo);color:var(--texto-2)}

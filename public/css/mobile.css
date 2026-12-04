@@ -336,3 +336,10 @@ Overrides mobile. Carregar DEPOIS de web.css.
     margin-left: 0;
   }
 }
+
+@media (max-width:900px){
+  .avatar img,
+  img#user-avatar,
+  span#user-avatar{width:30px;height:30px;flex:0 0 30px}
+  .topo__btn--sino{width:32px;height:32px}
+}
