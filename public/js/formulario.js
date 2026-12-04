@@ -32,6 +32,7 @@ function num(v) {
 }
 
 const centavos = (v) => Math.round(num(v) * 100);
+const reais = (c) => Math.round(c) / 100;
 
 const textoNumero = (v) => num(v).toLocaleString('pt-BR', {
   minimumFractionDigits: 2,
@@ -372,7 +373,7 @@ function ativosRateio() {
 }
 
 function somaRateio() {
-  return Math.round(ativosRateio().reduce((s, r) => s + num(r.valor), 0) * 100) / 100;
+  return reais(ativosRateio().reduce((s, r) => s + centavos(r.valor), 0));
 }
 
 function totalAtual() {
@@ -385,6 +386,11 @@ function definirTotal(valor) {
   const alvo = campo('valor');
   if (!alvo) return;
   alvo.value = textoNumero(valor);
+}
+
+function sincronizarTotal() {
+  const soma = somaRateio();
+  if (soma > 0) definirTotal(soma);
 }
 
 function distribuirIgual() {
@@ -401,7 +407,7 @@ function distribuirIgual() {
   const resto = total - base * ativos.length;
 
   estado.rateio.forEach((r) => { r.valor = 0; });
-  ativos.forEach((r, i) => { r.valor = (base + (i < resto ? 1 : 0)) / 100; });
+  ativos.forEach((r, i) => { r.valor = reais(base + (i < resto ? 1 : 0)); });
 
   pintarRateio();
 }
@@ -415,30 +421,30 @@ function aplicarValor(id, valor) {
 
   if (total <= 0 && pedido > 0) {
     total = pedido;
-    definirTotal(pedido / 100);
+    definirTotal(reais(pedido));
   }
 
   const outros = estado.rateio.filter((r) => r.ativo && r.id !== id);
 
   if (!outros.length) {
-    reg.valor = total / 100;
+    reg.valor = reais(total);
     return;
   }
 
   const meu = Math.min(pedido, total);
-  reg.valor = meu / 100;
+  reg.valor = reais(meu);
 
   const restante = total - meu;
   const base = Math.floor(restante / outros.length);
   const resto = restante - base * outros.length;
 
-  outros.forEach((r, i) => { r.valor = (base + (i < resto ? 1 : 0)) / 100; });
+  outros.forEach((r, i) => { r.valor = reais(base + (i < resto ? 1 : 0)); });
 }
 
 function aplicarPercentual(id, pct) {
   const total = centavos(totalAtual());
   const p = Math.max(0, Math.min(num(pct), 100));
-  aplicarValor(id, Math.round((total * p) / 100) / 100);
+  aplicarValor(id, reais(Math.round((total * p) / 100)));
 }
 
 function percentualDe(r) {
@@ -645,10 +651,14 @@ function coletar() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
   const transferencia = tipo === 'transferencia';
 
+  const doCampo = num(campo('valor') ? campo('valor').value : '');
+  const daSoma = somaRateio();
+  const valor = reais(centavos(doCampo > 0 ? doCampo : daSoma));
+
   const dados = {
     tipo,
     data: campo('data') ? campo('data').value : hojeISO(),
-    valor: totalAtual(),
+    valor,
     descricao: campo('descricao') ? campo('descricao').value.trim() : '',
     categoria: !transferencia && campo('categoria') && campo('categoria').value
       ? campo('categoria').value
@@ -668,7 +678,10 @@ function coletar() {
 
   const ativos = ativosRateio();
   if (ativos.length) {
-    dados.divisoes = ativos.map((r) => ({ usuario_id: r.id, valor: num(r.valor) }));
+    dados.divisoes = ativos.map((r) => ({
+      usuario_id: r.id,
+      valor: reais(centavos(r.valor))
+    }));
   }
 
   return dados;
@@ -676,7 +689,7 @@ function coletar() {
 
 function validar(dados) {
   if (!dados.data) return 'Informe a data do lançamento.';
-  if (!(dados.valor > 0)) return 'Informe o valor do lançamento.';
+  if (!(dados.valor > 0)) return 'Informe um valor maior que zero no campo Valor.';
   if (!dados.descricao) return 'Informe uma descrição para o lançamento.';
   if (!dados.banco_id) return 'Selecione a conta do lançamento.';
 
@@ -720,6 +733,9 @@ async function enviar(ev) {
   if (estado.salvando) return;
 
   const dados = coletar();
+
+  if (dados.valor > 0) definirTotal(dados.valor);
+
   const problema = validar(dados);
 
   if (problema) {
@@ -734,11 +750,21 @@ async function enviar(ev) {
   const id = estado.item && estado.item.id ? estado.item.id : null;
   const aoSalvar = estado.onSalvo;
 
+  console.info('[lançamento] enviando', dados);
+
   try {
-    await transacaoSalvar(id, dados);
+    const retorno = await transacaoSalvar(id, dados);
+
+    if (retorno && typeof retorno === 'object' && !Array.isArray(retorno)) {
+      const falha = retorno.erro || retorno.error || retorno.message;
+      const temId = retorno.id !== undefined && retorno.id !== null;
+      if (falha && !temId) throw new Error(String(falha));
+    }
+
     fecharFormulario();
     if (aoSalvar) await aoSalvar();
   } catch (e) {
+    console.warn('[lançamento] falhou', dados, e);
     mostrarErro(e && e.message ? e.message : String(e));
   } finally {
     estado.salvando = false;
@@ -831,7 +857,11 @@ function ligar() {
 
     if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
 
-    if (alvo.name === 'valor') { distribuirIgual(); return; }
+    if (alvo.name === 'valor') {
+      distribuirIgual();
+      sincronizarTotal();
+      return;
+    }
 
     const idRateio = alvo.getAttribute('data-rateio-id');
     if (idRateio) {
@@ -846,6 +876,7 @@ function ligar() {
 
       reg.ativo = alvo.checked;
       distribuirIgual();
+      sincronizarTotal();
     }
   });
 
@@ -859,6 +890,7 @@ function ligar() {
     if (idValor) {
       aplicarValor(idValor, alvo.value);
       sincronizarInputsRateio();
+      sincronizarTotal();
       resumoRateio();
       return;
     }
@@ -867,6 +899,7 @@ function ligar() {
     if (idPct) {
       aplicarPercentual(idPct, alvo.value);
       sincronizarInputsRateio();
+      sincronizarTotal();
       resumoRateio();
     }
   });
