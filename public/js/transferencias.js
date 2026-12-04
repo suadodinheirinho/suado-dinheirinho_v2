@@ -14,6 +14,7 @@ import {
 } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
+import { abrirFormulario } from './formulario.js';
 
 /* ==== utilidades ==== */
 
@@ -607,7 +608,7 @@ function cartaoHtml(t) {
             ${avataresPessoaHtml(t.responsaveis)}
             <span class="lanc-cartao__parte">${rodape}</span>
             <span class="lanc-cartao__acoes">
-              <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" aria-label="Detalhes">
+              <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" aria-label="Editar">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
               </button>
               <button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="${esc(t.id)}" aria-label="Excluir">
@@ -1285,9 +1286,11 @@ function ligarTabela(slot) {
     const id = btn.dataset.id;
     const acao = btn.dataset.acao;
 
+    ev.__lancTratado = true;
+
     if (acao === 'status') alternarStatus(id);
     else if (acao === 'excluir') excluir(id);
-    else if (acao === 'editar') abrirDetalhe(id);
+    else if (acao === 'editar') editar(id);
   });
 }
 
@@ -1355,4 +1358,41 @@ export async function renderTransferencias(ctx) {
 
   estado.carregando = false;
   pintarTabela();
+}
+
+/* ==== edição ==== */
+
+function editar(id) {
+  const t = estado.itens.find((i) => i.id === id);
+  if (!t) return;
+
+  abrirFormulario({
+    item: t,
+    onSalvo: () => renderTransferencias(estado.ctx)
+  });
+}
+
+/* ==== delegação global dos botões ==== */
+// Garante que status, edição e exclusão respondam mesmo quando a tabela
+// é repintada num container que não passou por ligarTabela.
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (ev) => {
+    if (ev.__lancTratado) return;
+
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    const btn = alvo.closest('[data-acao]');
+    if (!btn) return;
+    if (!document.getElementById('lanc-corpo')) return;
+
+    ev.preventDefault();
+
+    const id = btn.dataset.id;
+    const acao = btn.dataset.acao;
+
+    if (acao === 'status') alternarStatus(id);
+    else if (acao === 'excluir') excluir(id);
+    else if (acao === 'editar') editar(id);
+  });
 }
