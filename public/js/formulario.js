@@ -655,18 +655,30 @@ function coletar() {
   const daSoma = somaRateio();
   const valor = reais(centavos(doCampo > 0 ? doCampo : daSoma));
 
+  const data = campo('data') && campo('data').value ? campo('data').value : hojeISO();
+
+  const categoria = !transferencia && campo('categoria') && campo('categoria').value
+    ? campo('categoria').value
+    : null;
+
+  const subcategoria = !transferencia && campo('subcategoria') && campo('subcategoria').value
+    ? campo('subcategoria').value
+    : null;
+
+  const bancoId = campo('banco') && campo('banco').value ? Number(campo('banco').value) : null;
+
   const dados = {
     tipo,
-    data: campo('data') ? campo('data').value : hojeISO(),
+    data,
+    data_transacao: data,
     valor,
+    valor_total: valor,
     descricao: campo('descricao') ? campo('descricao').value.trim() : '',
-    categoria: !transferencia && campo('categoria') && campo('categoria').value
-      ? campo('categoria').value
-      : null,
-    subcategoria: !transferencia && campo('subcategoria') && campo('subcategoria').value
-      ? campo('subcategoria').value
-      : null,
-    banco_id: campo('banco') && campo('banco').value ? Number(campo('banco').value) : null,
+    categoria,
+    categoria_text: categoria,
+    subcategoria,
+    subcategoria_text: subcategoria,
+    banco_id: bancoId,
     status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto')
   };
 
@@ -679,16 +691,10 @@ function coletar() {
   const ativos = ativosRateio();
   if (ativos.length) {
     dados.divisoes = ativos.map((r) => ({
-      usuario_id: r.id,
+      usuario_id: Number(r.id),
       valor: reais(centavos(r.valor))
     }));
   }
-
-  // O RPC web_salvar_transacao pode ler o total por outro nome de chave.
-  // Mandamos os apelidos com o mesmo número para não depender do nome exato.
-  dados.valor_total = valor;
-  dados.total = valor;
-  dados.conta_id = dados.banco_id;
 
   return dados;
 }
