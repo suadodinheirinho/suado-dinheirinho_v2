@@ -2932,3 +2932,7 @@ span#user-avatar{
 .status-pagamento--pago{background:#DCFCE7;color:var(--verde)}
 .status-pagamento--parcial{background:#FEF3C7;color:var(--ambar)}
 .status-pagamento--em_aberto{background:var(--fundo);color:var(--texto-2)}
+
+.lanc-selo{display:block;margin-top:4px}
+.lanc-selo .status-pagamento{font-size:10px;padding:1px 6px}
+.lanc-cartao__parte .status-pagamento{margin-left:6px}

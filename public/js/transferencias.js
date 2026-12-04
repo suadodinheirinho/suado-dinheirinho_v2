@@ -3,6 +3,7 @@
 // Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
 // A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
 // Paginação fixa de 10 registros por página.
+// O switch da linha paga a parte do usuário logado quando há mais de um responsável.
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 import {
   transacoesListar,
@@ -115,6 +116,7 @@ const estado = {
   carregando: false,
   erro: null,
   erroCodigo: null,
+  pagamentos: {},
   ocupado: null
 };
 
@@ -527,6 +529,45 @@ function minhaParteCelula(t) {
   return eu ? eu.valor : null;
 }
 
+/* ==== pagamento da minha parte ==== */
+
+function pagamentoDe(t) {
+  return estado.pagamentos[String(t.id)] || null;
+}
+
+function minhaPartePaga(t) {
+  const info = pagamentoDe(t);
+  if (!info || !info.status || info.status === 'sem_parte') return null;
+  const parte = num(info.minha_parte);
+  const pago = num(info.pago);
+  return parte > 0 && pago >= parte - 0.01;
+}
+
+function marcadoDe(t) {
+  if (t.responsaveis && t.responsaveis.length > 1) {
+    const pago = minhaPartePaga(t);
+    if (pago !== null) return pago;
+  }
+  return ehRealizado(t.status);
+}
+
+function rotuloAlternar(t, marcado) {
+  if (t.responsaveis && t.responsaveis.length > 1) {
+    return marcado ? 'Desfazer o pagamento da minha parte' : 'Pagar a minha parte';
+  }
+  return marcado ? 'Marcar como previsto' : 'Marcar como realizado';
+}
+
+async function carregarPagamentos(itens) {
+  if (!window.Pagamentos || typeof window.Pagamentos.statusPagamento !== 'function') {
+    estado.pagamentos = {};
+    return;
+  }
+
+  const ids = (itens || []).map((t) => t.id).filter(Boolean);
+  estado.pagamentos = ids.length ? await window.Pagamentos.statusPagamento(ids) : {};
+}
+
 function valorCelula(t) {
   const v = Math.abs(t.valor);
   const classe = t.tipo === 'receita'
@@ -538,16 +579,19 @@ function valorCelula(t) {
 
   const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
 
+  const selo = window.Pagamentos ? window.Pagamentos.badge(pagamentoDe(t)) : '';
+  const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
+
   const parte = minhaParteCelula(t);
   if (parte !== null) {
-    return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>';
+    return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>' + marca;
   }
 
   if (t.responsaveis.length > 1) {
-    return principal + '<span class="lanc-parte">' + t.responsaveis.length + ' responsáveis</span>';
+    return principal + '<span class="lanc-parte">' + t.responsaveis.length + ' responsáveis</span>' + marca;
   }
 
-  return principal;
+  return principal + marca;
 }
 
 function valorCartao(t) {
@@ -564,9 +608,10 @@ function valorCartao(t) {
 }
 
 function cartaoHtml(t) {
-  const marcado = ehRealizado(t.status);
+  const marcado = marcadoDe(t);
   const ocupado = estado.ocupado === t.id;
   const parte = minhaParteCelula(t);
+  const selo = window.Pagamentos ? window.Pagamentos.badge(pagamentoDe(t)) : '';
 
   const conta = t.tipo === 'transferencia' && t.destino.nome
     ? esc(t.banco.nome || '—') + ' → ' + esc(t.destino.nome)
@@ -589,7 +634,7 @@ function cartaoHtml(t) {
         <article class="lanc-cartao">
           <div class="lanc-cartao__topo">
             <button class="switch" type="button" data-acao="status" data-id="${esc(t.id)}"
-              aria-checked="${marcado ? 'true' : 'false'}" aria-label="Alternar status"${ocupado ? ' disabled' : ''}>
+              aria-checked="${marcado ? 'true' : 'false'}" aria-label="${rotuloAlternar(t, marcado)}"${ocupado ? ' disabled' : ''}>
               <span class="switch__bolinha"></span>
             </button>
             <span class="lanc-cartao__data">${esc(brDataCurta(t.data) || '—')}</span>
@@ -606,7 +651,7 @@ function cartaoHtml(t) {
 
           <div class="lanc-cartao__pe">
             ${avataresPessoaHtml(t.responsaveis)}
-            <span class="lanc-cartao__parte">${rodape}</span>
+            <span class="lanc-cartao__parte">${rodape}${selo}</span>
             <span class="lanc-cartao__acoes">
               <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" aria-label="Editar">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
@@ -628,7 +673,7 @@ function modoCartoes() {
 }
 
 function linhaHtml(t) {
-  const marcado = ehRealizado(t.status);
+  const marcado = marcadoDe(t);
   const ocupado = estado.ocupado === t.id;
 
   return `
@@ -636,8 +681,8 @@ function linhaHtml(t) {
       <td class="col-status">
         <button class="switch" type="button" role="switch"
           aria-checked="${marcado}" data-acao="status" data-id="${esc(t.id)}"
-          title="${marcado ? 'Marcar como previsto' : 'Marcar como realizado'}"
-          aria-label="${marcado ? 'Marcar como previsto' : 'Marcar como realizado'}"
+          title="${rotuloAlternar(t, marcado)}"
+          aria-label="${rotuloAlternar(t, marcado)}"
           ${ocupado ? 'disabled' : ''}>
           <span class="switch__bolinha"></span>
         </button>
@@ -1201,16 +1246,48 @@ async function alternarStatus(id) {
   const t = estado.itens.find((i) => i.id === id);
   if (!t || estado.ocupado) return;
 
-  const anterior = t.status;
+  const multi = t.responsaveis && t.responsaveis.length > 1;
+  const info = pagamentoDe(t);
+  const temRateio = Boolean(multi && window.Pagamentos && info && info.status && info.status !== 'sem_parte');
+
   estado.ocupado = id;
-  t.status = ehRealizado(anterior) ? 'previsto' : 'realizado';
   pintarTabela();
 
   try {
-    await transacaoAlternarStatus(id);
-    estado.erro = null;
+    if (temRateio) {
+      if (minhaPartePaga(t)) {
+        await window.Pagamentos.desfazerMinhaParte(id);
+        t.status = 'previsto';
+      } else {
+        const restante = Math.max(0, num(info.minha_parte) - num(info.pago));
+        if (restante > 0) {
+          await window.Pagamentos.pagarMinhaParte(id, restante, t.banco && t.banco.id);
+          const q = await window.Pagamentos.quitacao(id);
+          if (q && q.quitado && !ehRealizado(t.status)) {
+            await transacaoAlternarStatus(id);
+            t.status = 'realizado';
+          }
+        }
+      }
+
+      await carregarPagamentos(estado.itens);
+      estado.erro = null;
+      estado.erroCodigo = null;
+      return;
+    }
+
+    const anterior = t.status;
+    t.status = ehRealizado(anterior) ? 'previsto' : 'realizado';
+    pintarTabela();
+
+    try {
+      await transacaoAlternarStatus(id);
+      estado.erro = null;
+    } catch (e) {
+      t.status = anterior;
+      throw e;
+    }
   } catch (e) {
-    t.status = anterior;
     estado.erro = e && e.message ? e.message : String(e);
     estado.erroCodigo = ehRpcAusente(estado.erro) ? 'rpc-ausente' : 'generico';
   } finally {
@@ -1232,6 +1309,7 @@ async function excluir(id) {
   try {
     await transacaoExcluir(id);
     estado.itens = estado.itens.filter((i) => i.id !== id);
+    delete estado.pagamentos[String(id)];
     estado.erro = null;
     estado.erroCodigo = null;
   } catch (e) {
@@ -1345,6 +1423,9 @@ export async function renderTransferencias(ctx) {
 
     aplicarDivisoes(estado.itens, divisoes);
     resolverResponsaveis(estado.itens, mapaPessoas(pessoas), eu);
+    await carregarPagamentos(estado.itens);
+
+    if (estado.ctx !== ctx) return;
 
     estado.erro = null;
     estado.erroCodigo = null;
@@ -1352,6 +1433,7 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
     const msg = e && e.message ? e.message : String(e);
     estado.itens = [];
+    estado.pagamentos = {};
     estado.erro = msg;
     estado.erroCodigo = ehRpcAusente(msg) ? 'rpc-ausente' : 'generico';
   }
