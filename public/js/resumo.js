@@ -556,20 +556,26 @@ function linhaTransacao(t) {
   const cat = String(pegar(dados, ['categoria', 'categoria_nome', 'plano_conta', 'grupo', 'subcategoria'], '') || '');
   const banco = String(pegar(t, ['banco', 'conta', 'banco_nome'], '') || '');
   const valor = num(pegar(t, ['valor', 'valor_responsavel', 'total'], 0));
-  const receita = String(pegar(t, ['tipo'], '')).toLowerCase() === 'receita';
+  const tipo = String(pegar(t, ['tipo'], '')).toLowerCase();
+  const receita = tipo === 'receita';
+  const transferencia = tipo.indexOf('transfer') >= 0;
   const status = pegar(t, ['status', 'situacao'], null);
 
   const meta = [cat ? rotuloCategoria(cat) : '', banco].filter(Boolean).join(' · ');
+  const marca = transferencia ? 'transferencia' : receita ? 'receita' : 'despesa';
+  const classeValor = transferencia ? 'valor-neutro' : receita ? 'valor-pos' : 'valor-neg';
+  const sinal = transferencia ? '' : receita ? '+' : '-';
+  const rotulo = transferencia ? 'Transferência' : receita ? 'Receita' : 'Despesa';
 
   return `
     <li class="dia-item">
-      <div class="dia-item__marca ${receita ? 'receita' : 'despesa'}" aria-hidden="true"></div>
+      <div class="dia-item__marca ${marca}" aria-hidden="true"></div>
       <div class="dia-item__texto">
         <span class="dia-item__nome">${esc(desc)}</span>
-        <span class="dia-item__meta">${esc(meta || (receita ? 'Receita' : 'Despesa'))}</span>
+        <span class="dia-item__meta">${esc(meta || rotulo)}</span>
       </div>
       <div class="dia-item__lado">
-        <span class="dia-item__valor ${receita ? 'valor-pos' : 'valor-neg'}">${receita ? '+' : '-'}${brl(Math.abs(valor))}</span>
+        <span class="dia-item__valor ${classeValor}">${sinal}${brl(Math.abs(valor))}</span>
         ${tokenStatus(status)}
       </div>
     </li>`;
