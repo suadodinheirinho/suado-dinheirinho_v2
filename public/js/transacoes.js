@@ -7,7 +7,9 @@ import {
   filtrosLancamentosHtml,
   ligarFiltrosLancamentos,
   definirBancoFiltro,
-  fecharDetalhe
+  fecharDetalhe,
+  aoMudarFiltro,
+  itensFiltrados
 } from './transferencias.js';
 
 /* ==== estado ==== */
@@ -36,7 +38,48 @@ function shellHtml() {
 async function recarregar() {
   if (!estado.ctx) return;
   await renderTransferencias(estado.ctx);
+  await aplicarStatusPagamento();
 }
+
+/* ==== pagamento parcial ==== */
+
+async function aplicarStatusPagamento() {
+  if (!window.Pagamentos) return;
+
+  const itens = itensFiltrados();
+  if (!itens.length) return;
+
+  const mapa = await window.Pagamentos.statusPagamento(itens.map((t) => t.id));
+
+  itens.forEach((t) => {
+    const info = mapa[String(t.id)];
+    if (!info) return;
+
+    const html = window.Pagamentos.badge(info) +
+      window.Pagamentos.botaoPagar(info, t.id, t.banco && t.banco.id);
+    if (!html) return;
+
+    const celula = document.querySelector('tr[data-linha="' + t.id + '"] td.col-acoes');
+    if (celula && celula.dataset.pagamento !== '1') {
+      celula.dataset.pagamento = '1';
+      celula.insertAdjacentHTML('afterbegin', '<span class="celula-pagamento">' + html + '</span>');
+      return;
+    }
+
+    const switchBtn = document.querySelector('[data-acao="status"][data-id="' + t.id + '"]');
+    const cartao = switchBtn ? switchBtn.closest('.lanc-cartao') : null;
+    const acoes = cartao ? cartao.querySelector('.lanc-cartao__acoes') : null;
+
+    if (acoes && acoes.dataset.pagamento !== '1') {
+      acoes.dataset.pagamento = '1';
+      acoes.insertAdjacentHTML('afterbegin', '<span class="celula-pagamento">' + html + '</span>');
+    }
+  });
+}
+
+aoMudarFiltro(() => { aplicarStatusPagamento(); });
+
+document.addEventListener('pagamento:atualizado', () => { aplicarStatusPagamento(); });
 
 /* ==== controles ==== */
 
@@ -77,4 +120,5 @@ export async function renderTransacoes(ctx) {
   definirBancoFiltro(ctx && ctx.bancoId ? String(ctx.bancoId) : '');
 
   await renderTransferencias(ctx);
+  await aplicarStatusPagamento();
 }

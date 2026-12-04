@@ -2788,3 +2788,78 @@ button.lanc-novo:active { transform: translateY(1px); }
   .dia-modal__painel--form .form__acoes { width: 100%; }
   .dia-modal__painel--form .form-btn { flex: 1; }
 }
+
+.dia-item__marca.transferencia{background:var(--azul)}
+.valor-neutro{color:var(--texto-2)}
+
+.topo__btn--sino{position:relative}
+.notif-badge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;
+  border-radius:999px;background:var(--vermelho);color:#fff;font-size:10px;font-weight:700;
+  line-height:16px;text-align:center}
+.notif-painel{position:absolute;top:calc(100% + 8px);right:0;width:320px;max-height:380px;
+  overflow:auto;background:var(--branco);border:1px solid var(--borda);border-radius:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.12);z-index:60}
+.notif-painel__topo{padding:12px 14px;border-bottom:1px solid var(--borda);font-size:13px}
+.notif-painel__lista{display:flex;flex-direction:column}
+.notif-item{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border:0;
+  border-bottom:1px solid var(--borda);background:transparent;text-align:left;cursor:pointer}
+.notif-item:hover{background:var(--fundo-2)}
+.notif-item__titulo{font-size:13px;font-weight:600;color:var(--texto)}
+.notif-item__msg{font-size:12px;color:var(--texto-2)}
+.notif-item__data{font-size:11px;color:var(--texto-3)}
+.notif-vazio{padding:16px 14px;font-size:12px;color:var(--texto-3);text-align:center}
+
+.status-pagamento{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:600;white-space:nowrap}
+.status-pagamento--pago{background:var(--verde-claro);color:var(--verde)}
+.status-pagamento--parcial{background:var(--ambar-claro);color:var(--ambar)}
+.status-pagamento--em_aberto{background:var(--fundo-2);color:var(--texto-2)}
+
+.btn-pagar-parte{padding:4px 10px;border:1px solid var(--borda);border-radius:8px;background:var(--branco);
+  font-size:11px;font-weight:600;color:var(--texto);cursor:pointer;white-space:nowrap}
+.btn-pagar-parte:hover{border-color:var(--azul);color:var(--azul)}
+.btn-pagar-parte:disabled{opacity:.6;cursor:default}
+
+.linha-transacao__pagamento{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.celula-pagamento{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+
+@media (max-width: 640px){
+  .notif-painel{position:fixed;top:64px;left:12px;right:12px;width:auto}
+  .linha-transacao__pagamento{justify-content:flex-start;margin-top:6px}
+}
+
+.topo__btn--sino{position:relative}
+.notif-badge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;
+  border-radius:999px;background:var(--vermelho);color:#fff;font-size:10px;font-weight:700;
+  line-height:16px;text-align:center}
+.notif-painel{position:absolute;top:calc(100% + 8px);right:0;width:320px;max-height:380px;
+  overflow:auto;background:var(--branco);border:1px solid var(--borda);border-radius:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.12);z-index:60}
+.notif-painel__topo{padding:12px 14px;border-bottom:1px solid var(--borda);font-size:13px}
+.notif-painel__lista{display:flex;flex-direction:column}
+.notif-item{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border:0;
+  border-bottom:1px solid var(--borda);background:transparent;text-align:left;cursor:pointer}
+.notif-item:hover{background:var(--fundo-2)}
+.notif-item__titulo{font-size:13px;font-weight:600;color:var(--texto)}
+.notif-item__msg{font-size:12px;color:var(--texto-2)}
+.notif-item__data{font-size:11px;color:var(--texto-3)}
+.notif-vazio{padding:16px 14px;font-size:12px;color:var(--texto-3);text-align:center}
+
+.status-pagamento{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:600;white-space:nowrap}
+.status-pagamento--pago{background:var(--verde-claro);color:var(--verde)}
+.status-pagamento--parcial{background:var(--ambar-claro);color:var(--ambar)}
+.status-pagamento--em_aberto{background:var(--fundo-2);color:var(--texto-2)}
+
+.btn-pagar-parte{padding:4px 10px;border:1px solid var(--borda);border-radius:8px;background:var(--branco);
+  font-size:11px;font-weight:600;color:var(--texto);cursor:pointer;white-space:nowrap}
+.btn-pagar-parte:hover{border-color:var(--azul);color:var(--azul)}
+.btn-pagar-parte:disabled{opacity:.6;cursor:default}
+
+.linha-transacao__pagamento{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-top:4px}
+.celula-pagamento{display:inline-flex;align-items:center;gap:6px;margin-right:6px}
+
+@media (max-width: 640px){
+  .notif-painel{position:fixed;top:64px;left:12px;right:12px;width:auto}
+  .linha-transacao__pagamento{justify-content:flex-start}
+}

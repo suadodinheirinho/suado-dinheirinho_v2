@@ -567,6 +567,19 @@ function linhaTransacao(t) {
   const sinal = transferencia ? '' : receita ? '+' : '-';
   const rotulo = transferencia ? 'Transferência' : receita ? 'Receita' : 'Despesa';
 
+  const idTx = num(pegar(t, ['id', 'transacao_id'], 0));
+  const meuStatus = String(pegar(t, ['meu_status'], '') || '');
+  const infoPagamento = {
+    status: meuStatus,
+    minha_parte: num(pegar(t, ['minha_parte'], 0)),
+    pago: num(pegar(t, ['meu_pago'], 0))
+  };
+
+  const pagamento = (idTx && meuStatus && window.Pagamentos)
+    ? window.Pagamentos.badge(infoPagamento) +
+      window.Pagamentos.botaoPagar(infoPagamento, idTx, pegar(t, ['banco_id'], null))
+    : '';
+
   return `
     <li class="dia-item">
       <div class="dia-item__marca ${marca}" aria-hidden="true"></div>
@@ -577,6 +590,7 @@ function linhaTransacao(t) {
       <div class="dia-item__lado">
         <span class="dia-item__valor ${classeValor}">${sinal}${brl(Math.abs(valor))}</span>
         ${tokenStatus(status)}
+        ${pagamento ? '<div class="linha-transacao__pagamento">' + pagamento + '</div>' : ''}
       </div>
     </li>`;
 }
@@ -1206,4 +1220,9 @@ window.addEventListener('keydown', (ev) => {
   if (estado.diaAberto) fecharDia();
   fecharDetalhe();
   fecharDetalheTransacao();
+});
+
+document.addEventListener('pagamento:atualizado', () => {
+  if (estado.diaAberto) abrirDia(estado.diaAberto);
+  renderizar();
 });
