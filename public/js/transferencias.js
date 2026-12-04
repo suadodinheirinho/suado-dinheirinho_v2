@@ -549,6 +549,83 @@ function valorCelula(t) {
   return principal;
 }
 
+function valorCartao(t) {
+  const v = Math.abs(t.valor);
+  const classe = t.tipo === 'receita'
+    ? 'lanc-valor--pos'
+    : t.tipo === 'transferencia'
+      ? 'lanc-valor--neutro'
+      : 'lanc-valor--neg';
+  const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
+
+  return '<span class="lanc-cartao__valor lanc-valor ' + classe + '">' +
+    sinal + brl(v) + '</span>';
+}
+
+function cartaoHtml(t) {
+  const marcado = ehRealizado(t.status);
+  const ocupado = estado.ocupado === t.id;
+  const parte = minhaParteCelula(t);
+
+  const conta = t.tipo === 'transferencia' && t.destino.nome
+    ? esc(t.banco.nome || '—') + ' → ' + esc(t.destino.nome)
+    : esc(t.banco.nome || '—');
+
+  const categoria = t.categoria
+    ? '<span class="lanc-cat">' +
+        '<span class="lanc-cat__icone">' + esc(iconeCategoria(t.categoria)) + '</span>' +
+        esc(rotuloCategoria(t.categoria)) +
+      '</span>'
+    : '<span class="lanc-cartao__tipo">' + esc(rotuloTipo(t.tipo)) + '</span>';
+
+  const rodape = parte !== null
+    ? 'Sua parte ' + brl(parte)
+    : (t.responsaveis.length > 1 ? t.responsaveis.length + ' responsáveis' : '');
+
+  return `
+    <tr class="lanc-card${ocupado ? ' lanc-linha--ocupada' : ''}">
+      <td colspan="7">
+        <article class="lanc-cartao">
+          <div class="lanc-cartao__topo">
+            <button class="switch" type="button" data-acao="status" data-id="${esc(t.id)}"
+              aria-checked="${marcado ? 'true' : 'false'}" aria-label="Alternar status"${ocupado ? ' disabled' : ''}>
+              <span class="switch__bolinha"></span>
+            </button>
+            <span class="lanc-cartao__data">${esc(brDataCurta(t.data) || '—')}</span>
+            ${valorCartao(t)}
+          </div>
+
+          <p class="lanc-cartao__titulo">${esc(t.descricao || rotuloTipo(t.tipo))}</p>
+
+          <p class="lanc-cartao__meta">
+            ${categoria}
+            <span class="lanc-cartao__sep">·</span>
+            <span class="lanc-cartao__conta">${conta}</span>
+          </p>
+
+          <div class="lanc-cartao__pe">
+            ${avataresPessoaHtml(t.responsaveis)}
+            <span class="lanc-cartao__parte">${rodape}</span>
+            <span class="lanc-cartao__acoes">
+              <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" aria-label="Detalhes">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
+              </button>
+              <button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="${esc(t.id)}" aria-label="Excluir">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>
+              </button>
+            </span>
+          </div>
+        </article>
+      </td>
+    </tr>`;
+}
+
+function modoCartoes() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 720px)').matches
+    : false;
+}
+
 function linhaHtml(t) {
   const marcado = ehRealizado(t.status);
   const ocupado = estado.ocupado === t.id;
@@ -981,7 +1058,8 @@ function pintarTabelaInterno() {
   const inicio = (estado.pagina - 1) * estado.porPagina;
   const pagina = itens.slice(inicio, inicio + estado.porPagina);
 
-  corpo.innerHTML = pagina.map(linhaHtml).join('');
+  const desenhar = modoCartoes() ? cartaoHtml : linhaHtml;
+  corpo.innerHTML = pagina.map(desenhar).join('');
 
   const saldo = saldoDe(itens);
 
@@ -1214,6 +1292,16 @@ function ligarTabela(slot) {
 }
 
 /* ==== entrada ==== */
+
+// Repinta ao cruzar o limite mobile/desktop para trocar tabela por cartões.
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  const consulta = window.matchMedia('(max-width: 720px)');
+  const aoTrocar = () => {
+    if (document.getElementById('lanc-corpo')) pintarTabela();
+  };
+  if (typeof consulta.addEventListener === 'function') consulta.addEventListener('change', aoTrocar);
+  else if (typeof consulta.addListener === 'function') consulta.addListener(aoTrocar);
+}
 
 export async function renderTransferencias(ctx) {
   const slot = document.getElementById('transf-corpo');
