@@ -4,6 +4,8 @@
 // A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
 // Paginação fixa de 10 registros por página.
 // O switch da linha paga a parte do usuário logado quando há mais de um responsável.
+// O selo do valor segue a regra: switch ligado + responsável único = Finalizado;
+// switch ligado + vários responsáveis = Em aberto até todos quitarem.
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 import {
   transacoesListar,
@@ -117,6 +119,7 @@ const estado = {
   erro: null,
   erroCodigo: null,
   pagamentos: {},
+  quitacoes: {},
   ocupado: null
 };
 
@@ -535,6 +538,10 @@ function pagamentoDe(t) {
   return estado.pagamentos[String(t.id)] || null;
 }
 
+function quitacaoDe(t) {
+  return estado.quitacoes[String(t.id)] || null;
+}
+
 function minhaPartePaga(t) {
   const info = pagamentoDe(t);
   if (!info || !info.status || info.status === 'sem_parte') return null;
@@ -558,14 +565,67 @@ function rotuloAlternar(t, marcado) {
   return marcado ? 'Marcar como previsto' : 'Marcar como realizado';
 }
 
+// Regra do selo:
+// switch ligado + responsável único = Finalizado
+// switch ligado + vários responsáveis = Em aberto até todos quitarem
+function seloPagamento(t) {
+  const multi = t.responsaveis && t.responsaveis.length > 1;
+  const marcado = marcadoDe(t);
+
+  if (!multi) {
+    return marcado
+      ? '<span class="status-pagamento status-pagamento--pago">Finalizado</span>'
+      : '<span class="status-pagamento status-pagamento--em_aberto">Em aberto</span>';
+  }
+
+  const q = quitacaoDe(t);
+  if (q && q.quitado) {
+    return '<span class="status-pagamento status-pagamento--pago">Finalizado</span>';
+  }
+
+  const info = pagamentoDe(t);
+  const pago = info ? num(info.pago) : 0;
+  const parte = info ? num(info.minha_parte) : 0;
+
+  if (marcado) {
+    return '<span class="status-pagamento status-pagamento--parcial">Sua parte paga</span>';
+  }
+
+  if (pago > 0 && parte > 0) {
+    return '<span class="status-pagamento status-pagamento--parcial">Pago ' + brl(pago) + ' de ' + brl(parte) + '</span>';
+  }
+
+  return '<span class="status-pagamento status-pagamento--em_aberto">Em aberto</span>';
+}
+
 async function carregarPagamentos(itens) {
-  if (!window.Pagamentos || typeof window.Pagamentos.statusPagamento !== 'function') {
+  const ids = (itens || []).map((t) => t.id).filter(Boolean);
+
+  if (!ids.length) {
     estado.pagamentos = {};
+    estado.quitacoes = {};
     return;
   }
 
-  const ids = (itens || []).map((t) => t.id).filter(Boolean);
-  estado.pagamentos = ids.length ? await window.Pagamentos.statusPagamento(ids) : {};
+  const tarefas = [];
+
+  if (window.Pagamentos && typeof window.Pagamentos.statusPagamento === 'function') {
+    tarefas.push(
+      window.Pagamentos.statusPagamento(ids).then((r) => { estado.pagamentos = r || {}; })
+    );
+  } else {
+    estado.pagamentos = {};
+  }
+
+  if (window.Pagamentos && typeof window.Pagamentos.quitacoes === 'function') {
+    tarefas.push(
+      window.Pagamentos.quitacoes(ids).then((r) => { estado.quitacoes = r || {}; })
+    );
+  } else {
+    estado.quitacoes = {};
+  }
+
+  await Promise.all(tarefas);
 }
 
 function valorCelula(t) {
@@ -579,7 +639,7 @@ function valorCelula(t) {
 
   const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
 
-  const selo = window.Pagamentos ? window.Pagamentos.badge(pagamentoDe(t)) : '';
+  const selo = seloPagamento(t);
   const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
 
   const parte = minhaParteCelula(t);
@@ -611,7 +671,7 @@ function cartaoHtml(t) {
   const marcado = marcadoDe(t);
   const ocupado = estado.ocupado === t.id;
   const parte = minhaParteCelula(t);
-  const selo = window.Pagamentos ? window.Pagamentos.badge(pagamentoDe(t)) : '';
+  const selo = seloPagamento(t);
 
   const conta = t.tipo === 'transferencia' && t.destino.nome
     ? esc(t.banco.nome || '—') + ' → ' + esc(t.destino.nome)
@@ -1262,11 +1322,14 @@ async function alternarStatus(id) {
         const restante = Math.max(0, num(info.minha_parte) - num(info.pago));
         if (restante > 0) {
           await window.Pagamentos.pagarMinhaParte(id, restante, t.banco && t.banco.id);
-          const q = await window.Pagamentos.quitacao(id);
-          if (q && q.quitado && !ehRealizado(t.status)) {
-            await transacaoAlternarStatus(id);
-            t.status = 'realizado';
-          }
+        }
+
+        await carregarPagamentos(estado.itens);
+
+        const q = quitacaoDe(t);
+        if (q && q.quitado && !ehRealizado(t.status)) {
+          await transacaoAlternarStatus(id);
+          t.status = 'realizado';
         }
       }
 
@@ -1310,6 +1373,7 @@ async function excluir(id) {
     await transacaoExcluir(id);
     estado.itens = estado.itens.filter((i) => i.id !== id);
     delete estado.pagamentos[String(id)];
+    delete estado.quitacoes[String(id)];
     estado.erro = null;
     estado.erroCodigo = null;
   } catch (e) {
@@ -1434,6 +1498,7 @@ export async function renderTransferencias(ctx) {
     const msg = e && e.message ? e.message : String(e);
     estado.itens = [];
     estado.pagamentos = {};
+    estado.quitacoes = {};
     estado.erro = msg;
     estado.erroCodigo = ehRpcAusente(msg) ? 'rpc-ausente' : 'generico';
   }

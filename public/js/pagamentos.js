@@ -1,7 +1,8 @@
 // public/js/pagamentos.js
 // Pagamento parcial por responsável e notificações.
 // Consome app_pagar_parte, app_desfazer_pagamento_parte, app_quitacao_transacao,
-// app_notificacoes, app_notificacao_marcar_lida e app_status_pagamento.
+// app_quitacao_lancamentos, app_notificacoes, app_notificacao_marcar_lida
+// e app_status_pagamento.
 import { sb } from './supabase.js';
 
 (function () {
@@ -111,6 +112,26 @@ import { sb } from './supabase.js';
     }
 
     return data && typeof data === 'object' ? data : null;
+  }
+
+  async function quitacoes(ids) {
+    const listaIds = (ids || [])
+      .map((x) => Number(x))
+      .filter((x) => Number.isInteger(x) && x > 0);
+
+    if (!listaIds.length) return {};
+
+    const { data, error } = await sb.rpc('app_quitacao_lancamentos', { p_ids: listaIds });
+
+    if (error) {
+      console.error('[quitacoes]', error);
+      return {};
+    }
+
+    return (data || []).reduce((acc, r) => {
+      acc[String(r.transacao_id)] = r;
+      return acc;
+    }, {});
   }
 
   async function statusPagamento(ids) {
@@ -233,6 +254,7 @@ import { sb } from './supabase.js';
     pagarMinhaParte,
     desfazerMinhaParte,
     quitacao,
+    quitacoes,
     statusPagamento,
     badge,
     botaoPagar
