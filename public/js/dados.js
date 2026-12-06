@@ -84,6 +84,20 @@ export const cartaoExcluir = (id) => chamar('app_cartao_excluir', { p_id: Number
 export const cartaoFaturas = (id, meses = 6) =>
   chamar('app_cartao_faturas', { p_cartao_id: Number(id), p_meses: Number(meses) || 6 });
 
+export const cartaoFaturaLancamentos = (id, inicio, fim) =>
+  chamar('app_cartao_fatura_lancamentos', {
+    p_cartao_id: Number(id),
+    p_inicio: inicio,
+    p_fim: fim
+  });
+
+export const cartaoFaturaPagar = (id, inicio, fim) =>
+  chamar('app_cartao_fatura_pagar', {
+    p_cartao_id: Number(id),
+    p_inicio: inicio,
+    p_fim: fim
+  });
+
 export const transacoesListar = (inicio, fim, filtros = {}) =>
   chamar('web_listar_transacoes', {
     p_inicio: inicio,

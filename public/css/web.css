@@ -2993,3 +2993,103 @@ span#user-avatar{
 /* o bloco da tabela tem overflow:hidden e canto arredondado:
    sem padding no topo, o selo "FATURAS" é cortado */
 .cartoes-grade + .lanc-bloco .lanc-topo{padding:16px 18px 0}
+
+/* ---- cartões: textos sem corte ---- */
+.cartao-visual__topo > div{flex:1 1 auto;min-width:0}
+.cartao-visual__nome{line-height:1.25;overflow-wrap:anywhere}
+.cartao-visual__bandeira{overflow-wrap:anywhere}
+.cartao-visual__icone{
+  flex:0 0 auto;max-width:38px;
+  font-size:13px;line-height:1.1;text-align:right;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cartao-visual__logo{flex:0 0 auto}
+.cartao-visual__limite{font-size:clamp(18px,4.4vw,22px);overflow-wrap:anywhere}
+.cartao-visual__meta{overflow-wrap:anywhere}
+.cartao-visual__pe{flex-wrap:wrap}
+.cartao-visual__fatura{min-width:0}
+.cartao-visual__fatura strong{white-space:nowrap}
+
+/* o bloco da tabela tem overflow:hidden e canto arredondado:
+   sem padding no topo, o selo "FATURAS" é cortado */
+.cartoes-grade + .lanc-bloco .lanc-topo{padding:16px 18px 0}
+
+/* rolagem horizontal controlada */
+.tabela-rolagem{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tabela-rolagem .lanc-tabela{min-width:680px}
+
+/* modal de faturas mais largo e sem corte */
+#cartao-modal .dia-modal__painel{max-width:720px}
+#cartao-modal .dia-modal__corpo{overflow-wrap:anywhere}
+
+/* lista de faturas */
+.fatura-lista{display:grid;gap:10px}
+.fatura-item{
+  padding:12px 14px;background:var(--fundo);
+  border:1px solid var(--linha);border-radius:var(--raio-sm);
+}
+.fatura-item__topo{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.fatura-item__texto{min-width:0}
+.fatura-item__mes{
+  display:block;font-size:13px;font-weight:700;
+  color:var(--texto);overflow-wrap:anywhere;
+}
+.fatura-item__ciclo{
+  display:block;margin-top:2px;font-size:11px;
+  color:var(--texto-4);overflow-wrap:anywhere;
+}
+.fatura-item__valores{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;margin:10px 0 0;
+}
+.fatura-item__valores > div{min-width:0}
+.fatura-item__valores dt{
+  font-size:8px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--texto-4);
+}
+.fatura-item__valores dd{
+  margin:2px 0 0;font-size:13px;font-weight:700;color:var(--texto);
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.fatura-item__acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+
+/* lançamentos da fatura */
+.fatura-lanc__topo{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin-bottom:10px;
+}
+.fatura-lanc__lista{display:grid;gap:0}
+.fatura-lanc__item{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 0;border-bottom:1px solid var(--linha);
+}
+.fatura-lanc__item:last-child{border-bottom:0}
+.fatura-lanc__texto{flex:1 1 auto;min-width:0}
+.fatura-lanc__nome{
+  display:block;font-size:13px;font-weight:600;
+  color:var(--texto);overflow-wrap:anywhere;
+}
+.fatura-lanc__meta{
+  display:block;margin-top:2px;font-size:10.5px;
+  color:var(--texto-4);overflow-wrap:anywhere;
+}
+.fatura-lanc__lado{
+  flex:0 0 auto;display:flex;flex-direction:column;
+  align-items:flex-end;gap:4px;
+}
+.fatura-lanc__valor{
+  font-size:13px;font-weight:700;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.fatura-lanc__total{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  margin-top:12px;padding:12px 14px;
+  background:var(--navy);border-radius:var(--raio-sm);color:#fff;
+}
+.fatura-lanc__total span{
+  font-size:9px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:rgba(255,255,255,.62);
+}
+.fatura-lanc__total strong{
+  font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;
+}

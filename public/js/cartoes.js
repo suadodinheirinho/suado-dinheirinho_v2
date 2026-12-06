@@ -1,7 +1,14 @@
 // public/js/cartoes.js
 // Tela de Cartões: visão geral, fatura do ciclo atual e histórico por cartão.
 // Consome app_cartoes_listar, app_cartao_salvar, app_cartao_excluir e app_cartao_faturas.
-import { cartoesListar, cartaoSalvar, cartaoExcluir, cartaoFaturas } from './dados.js';
+import {
+  cartoesListar,
+  cartaoSalvar,
+  cartaoExcluir,
+  cartaoFaturas,
+  cartaoFaturaLancamentos,
+  cartaoFaturaPagar
+} from './dados.js';
 
 /* ==== utilidades ==== */
 
@@ -107,6 +114,48 @@ function normalizarFatura(f) {
   };
 }
 
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+function rotuloMesFatura(f) {
+  const base = String((f && (f.vencimento || f.ref)) || '').slice(0, 10);
+  const p = base.split('-');
+  if (p.length < 3) return 'Fatura do ciclo';
+  const nome = MESES[Number(p[1]) - 1] || '';
+  return 'Fatura de ' + nome + ' de ' + p[0];
+}
+
+function classeSelo(texto) {
+  const s = String(texto || '').toLowerCase();
+  if (s === 'paga') return 'pill--ok';
+  if (s === 'parcial') return 'pill--warn';
+  if (s === 'em aberto') return 'pill--bad';
+  return 'pill--neutro';
+}
+
+function tokenStatusTexto(s) {
+  const v = String(s || '').toLowerCase();
+  if (!v) return '';
+  if (v.indexOf('realiz') >= 0 || v.indexOf('pago') >= 0 || v.indexOf('quit') >= 0) return 'Pago';
+  if (v.indexOf('parcial') >= 0) return 'Parcial';
+  if (v.indexOf('previst') >= 0 || v.indexOf('aberto') >= 0 || v.indexOf('pendent') >= 0) return 'Em aberto';
+  return String(s);
+}
+
+function normalizarLancamento(t) {
+  return {
+    id: String(pegar(t, ['id', 'transacao_id'], '') || ''),
+    data: String(pegar(t, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
+    descricao: String(pegar(t, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
+    categoria: String(pegar(t, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
+    subcategoria: String(pegar(t, ['subcategoria', 'subcategoria_text'], '') || ''),
+    valor: num(pegar(t, ['valor', 'valor_total', 'total'], 0)),
+    status: String(pegar(t, ['status', 'situacao'], '') || ''),
+    parcelas: num(pegar(t, ['parcelas_total', 'parcelas'], 1)) || 1,
+    forma: String(pegar(t, ['forma_pagamento', 'forma'], '') || '')
+  };
+}
+
 /* ==== selos ==== */
 
 function seloFatura(c) {
@@ -195,51 +244,51 @@ function cartaoVisualHtml(c) {
 function tabelaHtml() {
   const linhas = estado.cartoes.map((c) => {
     const ocupado = estado.ocupado === c.id;
+    const mes = rotuloMesFatura({ vencimento: c.vencimento, ref: c.cicloFim });
+    const selo = seloFatura(c);
+    const pago = c.faturaTotal > 0 && c.faturaPaga >= c.faturaTotal - 0.01;
+    const podePagar = c.faturaTotal > 0 && !pago && c.cicloInicio && c.cicloFim;
     return `
-      <tr${ocupado ? ' class="lanc-linha--ocupada"' : ''}>
+      <tr class="${ocupado ? 'lanc-linha--ocupada' : ''}">
         <td>
           <span class="celula-titulo">${esc(c.nome)}</span>
           <span class="celula-meta">${esc(c.bandeira || 'Cartão')}</span>
         </td>
-        <td>${c.cicloInicio ? esc(brData(c.cicloInicio)) + ' – ' + esc(brData(c.cicloFim)) : '—'}</td>
-        <td>${c.vencimento ? esc(brData(c.vencimento)) : '—'}</td>
-        <td class="num">${brl(c.faturaTotal)}</td>
+        <td class="col-data">${c.cicloInicio ? esc(brData(c.cicloInicio)) + ' – ' + esc(brData(c.cicloFim)) : '—'}</td>
+        <td class="col-data">${c.vencimento ? esc(brData(c.vencimento)) : '—'}</td>
+        <td>
+          <span class="celula-titulo">${brl(c.faturaTotal)}</span>
+          <span class="celula-meta">${esc(mes)}</span>
+        </td>
         <td class="num">${brl(c.faturaPaga)}</td>
-        <td>${seloFatura(c)}</td>
+        <td><span class="pill ${classeSelo(selo)}">${esc(selo)}</span></td>
         <td class="num">${brl(c.disponivel)}</td>
         <td class="col-acoes">
-          <button class="btn-acao" type="button" data-cartao-acao="faturas" data-id="${esc(c.id)}" title="Ver faturas" aria-label="Ver faturas">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="M4 10h16"/></svg>
-          </button>
-          <button class="btn-acao" type="button" data-cartao-acao="editar" data-id="${esc(c.id)}" title="Editar" aria-label="Editar">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
-          </button>
-          <button class="btn-acao btn-acao--perigo" type="button" data-cartao-acao="excluir" data-id="${esc(c.id)}" title="Excluir" aria-label="Excluir">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>
-          </button>
+          ${podePagar ? `<button type="button" class="btn-acao" data-cartao-acao="pagar" data-id="${esc(c.id)}" data-inicio="${esc(c.cicloInicio)}" data-fim="${esc(c.cicloFim)}" title="Pagar ${esc(mes)}" aria-label="Pagar ${esc(mes)}"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></button>` : ''}
+          <button type="button" class="btn-acao" data-cartao-acao="faturas" data-id="${esc(c.id)}" title="Ver faturas" aria-label="Ver faturas"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+          <button type="button" class="btn-acao" data-cartao-acao="editar" data-id="${esc(c.id)}" title="Editar" aria-label="Editar"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+          <button type="button" class="btn-acao btn-acao--perigo" data-cartao-acao="excluir" data-id="${esc(c.id)}" title="Excluir" aria-label="Excluir"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
         </td>
       </tr>`;
   }).join('');
 
   return `
-    <div class="lanc-bloco">
+    <section class="lanc-bloco">
       <div class="lanc-topo">
-        <div class="transf-card__cabeca">
+        <div>
           <p class="eyebrow">Faturas</p>
           <h2 class="lanc-titulo">Ciclo atual por cartão</h2>
         </div>
-        <div class="transf-topo__pills">
-          <span class="pill pill--neutro">${estado.cartoes.length} ${estado.cartoes.length === 1 ? 'cartão' : 'cartões'}</span>
-        </div>
+        <span class="pill pill--neutro">${estado.cartoes.length} ${estado.cartoes.length === 1 ? 'cartão' : 'cartões'}</span>
       </div>
-      <div class="tabela-wrap">
+      <div class="tabela-rolagem">
         <table class="lanc-tabela">
           <thead>
             <tr>
               <th>Cartão</th>
               <th>Ciclo</th>
               <th>Vencimento</th>
-              <th class="num">Fatura</th>
+              <th>Fatura</th>
               <th class="num">Pago</th>
               <th>Status</th>
               <th class="num">Disponível</th>
@@ -249,7 +298,7 @@ function tabelaHtml() {
           <tbody>${linhas}</tbody>
         </table>
       </div>
-    </div>`;
+    </section>`;
 }
 
 /* ==== pintura ==== */
@@ -351,7 +400,12 @@ function modalShell() {
     await salvar(form);
   });
 
+  el.querySelectorAll('[data-cartao-fechar]').forEach((b) => {
+    b.addEventListener('click', fecharCartaoModal);
+  });
+  ligarControles(el);
   return el;
+
 }
 
 export function fecharCartaoModal() {
@@ -482,63 +536,151 @@ async function salvar(form) {
 
 /* ==== faturas ==== */
 
-function faturasHtml(faturas) {
+function faturasHtml(faturas, cartao) {
   if (!faturas.length) {
     return '<p class="dia-vazio">Nenhuma fatura encontrada para este cartão.</p>';
   }
-
-  const linhas = faturas.map((f) => `
-    <tr>
-      <td>${f.inicio ? esc(brData(f.inicio)) + ' – ' + esc(brData(f.fim)) : '—'}</td>
-      <td>${f.vencimento ? esc(brData(f.vencimento)) : '—'}</td>
-      <td class="num">${brl(f.total)}</td>
-      <td class="num">${brl(f.pago)}</td>
-      <td>${seloFaturaItem(f)}</td>
-      <td class="num">${f.quantidade}</td>
-    </tr>`).join('');
-
-  return `
-    <div class="tabela-wrap">
-      <table class="lanc-tabela">
-        <thead>
-          <tr>
-            <th>Ciclo</th>
-            <th>Vencimento</th>
-            <th class="num">Fatura</th>
-            <th class="num">Pago</th>
-            <th>Status</th>
-            <th class="num">Lançamentos</th>
-          </tr>
-        </thead>
-        <tbody>${linhas}</tbody>
-      </table>
-    </div>`;
+  const linhas = faturas.map((f) => {
+    const mes = rotuloMesFatura(f);
+    const selo = seloFaturaItem(f);
+    const pago = f.total > 0 && f.pago >= f.total - 0.01;
+    const podePagar = f.total > 0 && !pago && f.inicio && f.fim;
+    return `
+      <article class="fatura-item">
+        <div class="fatura-item__topo">
+          <div class="fatura-item__texto">
+            <strong class="fatura-item__mes">${esc(mes)}</strong>
+            <span class="fatura-item__ciclo">${f.inicio ? esc(brData(f.inicio)) + ' – ' + esc(brData(f.fim)) : '—'}</span>
+          </div>
+          <span class="pill ${classeSelo(selo)}">${esc(selo)}</span>
+        </div>
+        <dl class="fatura-item__valores">
+          <div><dt>Fatura</dt><dd>${brl(f.total)}</dd></div>
+          <div><dt>Pago</dt><dd>${brl(f.pago)}</dd></div>
+          <div><dt>Vencimento</dt><dd>${f.vencimento ? esc(brData(f.vencimento)) : '—'}</dd></div>
+          <div><dt>Lançamentos</dt><dd>${f.quantidade}</dd></div>
+        </dl>
+        <div class="fatura-item__acoes">
+          <button type="button" class="btn btn--pequeno" data-cartao-acao="lancamentos" data-id="${esc(cartao.id)}" data-inicio="${esc(f.inicio)}" data-fim="${esc(f.fim)}">Ver lançamentos</button>
+          ${podePagar ? `<button type="button" class="btn btn--pequeno btn--branco" data-cartao-acao="pagar" data-id="${esc(cartao.id)}" data-inicio="${esc(f.inicio)}" data-fim="${esc(f.fim)}">Pagar fatura</button>` : ''}
+        </div>
+      </article>`;
+  }).join('');
+  return `<div class="fatura-lista">${linhas}</div>`;
 }
 
 async function abrirFaturas(c) {
   if (!c) return;
-
   const el = modalShell();
   const titulo = el.querySelector('#cartao-modal-titulo');
   const sub = el.querySelector('[data-cartao-sub]');
   const corpo = el.querySelector('[data-cartao-corpo]');
-
   if (titulo) titulo.textContent = 'Faturas';
   if (sub) sub.textContent = c.nome;
   if (corpo) corpo.innerHTML = '<p class="carregando">Carregando…</p>';
-
   el.hidden = false;
   document.body.classList.add('sem-rolagem');
-
   try {
     const dado = await cartaoFaturas(c.id, 6);
     const faturas = lista(dado, ['faturas', 'itens', 'dados']).map(normalizarFatura);
-    if (corpo) corpo.innerHTML = faturasHtml(faturas);
+    if (corpo) corpo.innerHTML = faturasHtml(faturas, c);
   } catch (e) {
     if (corpo) {
       corpo.innerHTML = '<div class="aviso aviso--erro">' +
         esc(e && e.message ? e.message : String(e)) + '</div>';
     }
+  }
+}
+
+function lancamentosHtml(itens, cartao, inicio, fim) {
+  const voltar = `<button type="button" class="btn btn--pequeno" data-cartao-acao="voltar-faturas" data-id="${esc(cartao.id)}">Voltar</button>`;
+  if (!itens.length) {
+    return `<div class="fatura-lanc__topo">${voltar}</div>
+      <p class="dia-vazio">Nenhum lançamento nesta fatura.</p>`;
+  }
+  const total = itens.reduce((s, t) => s + t.valor, 0);
+  const linhas = itens.map((t) => {
+    const meta = [
+      t.data ? brData(t.data) : '',
+      t.categoria,
+      t.parcelas > 1 ? t.parcelas + 'x' : ''
+    ].filter(Boolean).join(' · ');
+    const selo = tokenStatusTexto(t.status);
+    return `
+      <li class="fatura-lanc__item">
+        <div class="fatura-lanc__texto">
+          <span class="fatura-lanc__nome">${esc(t.descricao)}</span>
+          <span class="fatura-lanc__meta">${esc(meta || 'Sem categoria')}</span>
+        </div>
+        <div class="fatura-lanc__lado">
+          <span class="fatura-lanc__valor">${brl(t.valor)}</span>
+          ${selo ? `<span class="pill ${classeSelo(selo)}">${esc(selo)}</span>` : ''}
+        </div>
+      </li>`;
+  }).join('');
+  return `
+    <div class="fatura-lanc__topo">
+      ${voltar}
+      <span class="pill pill--neutro">${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</span>
+    </div>
+    <ul class="fatura-lanc__lista">${linhas}</ul>
+    <div class="fatura-lanc__total">
+      <span>Total da fatura</span>
+      <strong>${brl(total)}</strong>
+    </div>`;
+}
+
+async function abrirLancamentos(c, inicio, fim) {
+  if (!c || !inicio || !fim) {
+    toast('Ciclo da fatura indisponível.');
+    return;
+  }
+  const el = modalShell();
+  const titulo = el.querySelector('#cartao-modal-titulo');
+  const sub = el.querySelector('[data-cartao-sub]');
+  const corpo = el.querySelector('[data-cartao-corpo]');
+  if (titulo) titulo.textContent = 'Lançamentos da fatura';
+  if (sub) sub.textContent = c.nome + ' · ' + brData(inicio) + ' – ' + brData(fim);
+  if (corpo) corpo.innerHTML = '<p class="carregando">Carregando…</p>';
+  el.hidden = false;
+  document.body.classList.add('sem-rolagem');
+  try {
+    const dado = await cartaoFaturaLancamentos(c.id, inicio, fim);
+    const itens = lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
+      .map(normalizarLancamento);
+    if (corpo) corpo.innerHTML = lancamentosHtml(itens, c, inicio, fim);
+  } catch (e) {
+    if (corpo) {
+      corpo.innerHTML = '<div class="aviso aviso--erro">' +
+        esc(e && e.message ? e.message : String(e)) + '</div>';
+    }
+  }
+}
+
+async function pagarFatura(id, inicio, fim) {
+  const c = estado.cartoes.find((x) => x.id === id);
+  if (!c || estado.ocupado) return;
+  if (!inicio || !fim) {
+    toast('Ciclo da fatura indisponível.');
+    return;
+  }
+  const mes = rotuloMesFatura({ vencimento: c.vencimento, ref: fim });
+  if (!window.confirm('Marcar a ' + mes.toLowerCase() +
+    ' como paga? Os lançamentos do ciclo serão marcados como realizados.')) return;
+  estado.ocupado = id;
+  pintar();
+  try {
+    const r = await cartaoFaturaPagar(id, inicio, fim);
+    const qtd = num(pegar(r, ['quantidade'], 0));
+    toast(qtd
+      ? qtd + (qtd === 1 ? ' lançamento quitado.' : ' lançamentos quitados.')
+      : 'Esta fatura já estava paga.');
+    await carregar();
+  } catch (e) {
+    toast(e && e.message ? e.message : String(e));
+  } finally {
+    estado.ocupado = null;
+    pintar();
   }
 }
 
@@ -570,24 +712,25 @@ async function excluir(id) {
 function ligarControles(raiz) {
   if (!raiz || raiz.dataset.cartoesLigado === '1') return;
   raiz.dataset.cartoesLigado = '1';
-
   raiz.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
-
     const btn = alvo.closest('[data-cartao-acao]');
     if (!btn) return;
-
     ev.preventDefault();
-
     const acao = btn.dataset.cartaoAcao;
     const id = btn.dataset.id || '';
-
+    const inicio = btn.dataset.inicio || '';
+    const fim = btn.dataset.fim || '';
+    const cartao = estado.cartoes.find((c) => c.id === id) || null;
     if (acao === 'novo') abrirFormulario(null);
     else if (acao === 'recarregar') carregar();
-    else if (acao === 'editar') abrirFormulario(estado.cartoes.find((c) => c.id === id) || null);
+    else if (acao === 'editar') abrirFormulario(cartao);
     else if (acao === 'excluir') excluir(id);
-    else if (acao === 'faturas') abrirFaturas(estado.cartoes.find((c) => c.id === id));
+    else if (acao === 'faturas') abrirFaturas(cartao);
+    else if (acao === 'lancamentos') abrirLancamentos(cartao, inicio, fim);
+    else if (acao === 'pagar') pagarFatura(id, inicio, fim);
+    else if (acao === 'voltar-faturas') abrirFaturas(cartao);
   });
 }
 
