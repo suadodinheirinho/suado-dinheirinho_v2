@@ -10,6 +10,8 @@
 // Compras de cartão são agrupadas em uma linha por fatura ("Fatura Janeiro 2027 (Cartão A)").
 // O rótulo e a data da fatura usam o vencimento real do cartão, e a fatura só
 // aparece no período em que vence — não no mês das compras.
+// A janela de cartão é buscada sem filtro de banco, porque compra de cartão não
+// tem banco_id e o filtro de conta zerava as faturas.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -154,6 +156,7 @@ const estado = {
   pagina: 1,
   porPagina: POR_PAGINA,
   limite: 3000,
+  limiteCartao: 5000,
   carregando: false,
   erro: null,
   erroCodigo: null,
@@ -1158,8 +1161,11 @@ function shellHtml() {
 
 /* ==== filtros ==== */
 
-function filtrarLista(itens) {
+// opcoes.ignorarBanco: usado nas faturas, porque compra de cartão não tem
+// banco_id e o filtro de conta zeraria a lista.
+function filtrarLista(itens, opcoes) {
   const termo = estado.busca.trim().toLowerCase();
+  const ignorarBanco = Boolean(opcoes && opcoes.ignorarBanco);
 
   const saida = itens.filter((t) => {
     if (estado.tipo && t.tipo !== estado.tipo) {
@@ -1170,7 +1176,8 @@ function filtrarLista(itens) {
     if (estado.categoria && t.categoria !== estado.categoria) return false;
     if (estado.subcategoria && t.subcategoria !== estado.subcategoria) return false;
     if (estado.responsavel && !t.responsaveis.some((r) => r.id === estado.responsavel)) return false;
-    if (estado.banco && t.banco.id !== estado.banco && t.destino.id !== estado.banco) return false;
+    if (!ignorarBanco && estado.banco &&
+      t.banco.id !== estado.banco && t.destino.id !== estado.banco) return false;
     if (!termo) return true;
 
     const texto = [
@@ -1235,9 +1242,7 @@ function filtrarTabela() {
 
   let faturas = [];
   if (estado.tipo !== 'transferencia') {
-    const cartoes = filtrarLista(estado.itens.filter((t) => t.cartao_id))
-      .concat(filtrarLista(estado.cartaoItens));
-
+    const cartoes = filtrarLista(estado.cartaoItens, { ignorarBanco: true });
     faturas = agruparFaturas(cartoes).filter((f) => dentroPeriodo(f.data));
   }
 
@@ -1816,12 +1821,16 @@ export async function renderTransferencias(ctx) {
   try {
     const inicioBusca = somarDias(ctx.inicio, -JANELA_CARTAO);
 
-    const [dado, pessoas, eu] = await Promise.all([
-      transacoesListar(inicioBusca, ctx.fim, {
+    const [dado, dadoCartao, pessoas, eu] = await Promise.all([
+      transacoesListar(ctx.inicio, ctx.fim, {
         banco: ctx.bancoId,
         limit: estado.limite,
         offset: 0
       }),
+      transacoesListar(inicioBusca, ctx.fim, {
+        limit: estado.limiteCartao,
+        offset: 0
+      }).catch(() => null),
       pessoasListar().catch(() => null),
       usuarioAtual().catch(() => null)
     ]);
@@ -1829,22 +1838,47 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
 
     const todos = normalizar(dado);
+    const cartaoTodos = dadoCartao
+      ? normalizar(dadoCartao).filter((t) => t.cartao_id)
+      : [];
 
-    const ids = todos.map((t) => t.id).filter(Boolean);
+    const ids = [];
+    const vistos = new Set();
+    todos.concat(cartaoTodos).forEach((t) => {
+      if (!t.id || vistos.has(t.id)) return;
+      vistos.add(t.id);
+      ids.push(t.id);
+    });
+
     const divisoes = await divisoesListar(ids).catch(() => null);
 
     if (estado.ctx !== ctx) return;
 
     aplicarDivisoes(todos, divisoes);
-    resolverResponsaveis(todos, mapaPessoas(pessoas), eu);
+    aplicarDivisoes(cartaoTodos, divisoes);
+
+    const mapa = mapaPessoas(pessoas);
+    resolverResponsaveis(todos, mapa, eu);
+    resolverResponsaveis(cartaoTodos, mapa, eu);
 
     const ini = String(ctx.inicio).slice(0, 10);
     const fim = String(ctx.fim).slice(0, 10);
 
     estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
-    estado.cartaoItens = todos.filter((t) => t.cartao_id && t.data < ini);
 
-    await carregarCiclos(todos);
+    const unicos = [];
+    const jaTem = new Set();
+    cartaoTodos.forEach((t) => {
+      if (!t.id || jaTem.has(t.id)) return;
+      jaTem.add(t.id);
+      unicos.push(t);
+    });
+
+    estado.cartaoItens = unicos.length
+      ? unicos
+      : estado.itens.filter((t) => t.cartao_id);
+
+    await carregarCiclos(todos.concat(cartaoTodos));
     if (estado.ctx !== ctx) return;
 
     await carregarPagamentos(estado.itens);
