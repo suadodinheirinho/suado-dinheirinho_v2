@@ -9,11 +9,13 @@
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 // As faturas são montadas a partir de app_cartao_faturas (mesma fonte da aba
 // Cartões), e não dependem de cartao_id no retorno de web_listar_transacoes.
-// O rótulo e a data da fatura usam o vencimento real do cartão, e a fatura só
-// aparece no período em que vence — não no mês das compras.
+// O rótulo da fatura usa o vencimento real do cartão, mas a data da linha passa
+// a ser a do último pagamento registrado: a fatura sai do vencimento e aparece
+// no dia em que o dinheiro saiu da conta.
 // O switch da fatura abre o modal de pagamento parcial: aceita valor livre,
-// acumula em web_cartao_fatura_pagamentos e só quita o ciclo quando a soma
-// alcança o total. O saldo desconta o que já foi pago.
+// conta de origem e data do pagamento, acumula em web_cartao_fatura_pagamentos
+// e só quita o ciclo quando a soma alcança o total. O saldo desconta o que já
+// foi pago.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -134,6 +136,14 @@ function dataLonga(chave) {
   const d = parseISO(chave);
   if (isNaN(d.getTime())) return String(chave || '');
   return brDataCurta(chave) + ' · ' + DIAS_LONGOS[d.getDay()];
+}
+
+// Data local em ISO, sem passar por UTC (que adianta um dia à noite no Brasil).
+function dataHoje() {
+  const d = new Date();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return d.getFullYear() + '-' + mes + '-' + dia;
 }
 
 /* ==== estado ==== */
@@ -622,6 +632,19 @@ function faturaQuitada(t) {
   return total > 0 && pagoFatura(t) >= total - 0.01;
 }
 
+// Último pagamento registrado da fatura: define a data da linha na tabela.
+function dataPagamentoFatura(t) {
+  const info = estado.pagamentosFatura[String(t.id)];
+  const listaPag = (info && info.pagamentos) || (t.fatura && t.fatura.pagamentos) || [];
+
+  const dias = listaPag
+    .map((p) => String((p && p.data) || '').slice(0, 10))
+    .filter(Boolean)
+    .sort();
+
+  return dias.length ? dias[dias.length - 1] : '';
+}
+
 function aplicarPagamentoFatura(t, dado) {
   const bruto = dado && typeof dado === 'object' ? dado : {};
   const total = num(pegar(bruto, ['total'], 0)) || num(t.fatura && t.fatura.total);
@@ -629,11 +652,21 @@ function aplicarPagamentoFatura(t, dado) {
   const restante = num(pegar(bruto, ['restante'], Math.max(0, total - pago)));
   const quitado = Boolean(pegar(bruto, ['quitado'], total > 0 && pago >= total - 0.01));
 
-  estado.pagamentosFatura[String(t.id)] = { total, pago, restante, quitado };
+  const pagamentos = lista(bruto, ['pagamentos', 'itens', 'dados'])
+    .map((p) => ({
+      id: String(pegar(p, ['id'], '') || ''),
+      valor: num(pegar(p, ['valor'], 0)),
+      banco_id: String(pegar(p, ['banco_id'], '') || ''),
+      data: String(pegar(p, ['data_pagamento', 'data'], '') || '').slice(0, 10)
+    }))
+    .filter((p) => p.id || p.valor > 0 || p.data);
+
+  estado.pagamentosFatura[String(t.id)] = { total, pago, restante, quitado, pagamentos };
 
   if (t.fatura) {
     t.fatura.total = total;
     t.fatura.pago = pago;
+    t.fatura.pagamentos = pagamentos;
   }
 
   t.status = quitado ? 'realizado' : 'previsto';
@@ -1015,6 +1048,7 @@ async function carregarFaturas() {
           total,
           pago,
           quantidade,
+          pagamentos: [],
           itens: []
         }
       });
@@ -1024,6 +1058,13 @@ async function carregarFaturas() {
   estado.faturas = saida;
 
   await carregarPagamentosFaturas(saida);
+
+  // A linha da fatura passa a ser datada pelo último pagamento registrado:
+  // assim ela sai do vencimento e aparece no dia em que o dinheiro saiu.
+  saida.forEach((t) => {
+    const dia = dataPagamentoFatura(t);
+    if (dia) t.data = dia;
+  });
 }
 
 /* ==== barra de filtros (nível da página) ==== */
@@ -1264,8 +1305,8 @@ function dentroPeriodo(data) {
   return true;
 }
 
-// Lista exibida na tabela: as faturas vêm de estado.faturas e só entram no
-// período em que vencem.
+// Lista exibida na tabela: as faturas vêm de estado.faturas e entram no
+// período pela data do pagamento (ou pelo vencimento, quando não há pagamento).
 function filtrarTabela() {
   const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
 
@@ -1540,6 +1581,7 @@ function detalheFaturaHtml(t) {
   const total = num(f.total);
   const pago = pagoFatura(t);
   const restante = Math.max(0, total - pago);
+  const diaPagamento = dataPagamentoFatura(t);
 
   const linhas = f.itens.map((i) => {
     const meta = [brDataCurta(i.data), i.categoria ? rotuloCategoria(i.categoria) : '']
@@ -1569,7 +1611,7 @@ function detalheFaturaHtml(t) {
         <span class="dia-secao__titulo">${esc(f.rotulo)}</span>
         <span class="dia-secao__meta">${esc(f.cartaoNome)}</span>
       </div>
-      <p class="transf-detalhe__meta">Ciclo ${esc(brDataCurta(f.inicio))} – ${esc(brDataCurta(f.fim))} · vence ${esc(brDataCurta(f.vencimento))}</p>
+      <p class="transf-detalhe__meta">Ciclo ${esc(brDataCurta(f.inicio))} – ${esc(brDataCurta(f.fim))} · vence ${esc(brDataCurta(f.vencimento))}${diaPagamento ? ' · pago em ' + esc(brDataCurta(diaPagamento)) : ''}</p>
       ${f.itens.length
         ? '<ul class="dia-lista">' + linhas + '</ul>'
         : '<p class="dia-vazio">' + (f.quantidade > 0 ? 'Carregando os lançamentos…' : 'Nenhum lançamento nesta fatura.') + '</p>'}
@@ -1761,14 +1803,6 @@ function pintarPagamento() {
 
   const desfazer = el.querySelector('[data-pagamento-desfazer]');
   if (desfazer) desfazer.hidden = pago <= 0;
-}
-
-// Data local em ISO, sem passar por UTC (que adianta um dia à noite no Brasil).
-function dataHoje() {
-  const d = new Date();
-  const mes = String(d.getMonth() + 1).padStart(2, '0');
-  const dia = String(d.getDate()).padStart(2, '0');
-  return d.getFullYear() + '-' + mes + '-' + dia;
 }
 
 // Contas da casa para escolher de onde saiu o dinheiro do pagamento.
@@ -1981,6 +2015,11 @@ async function pagarFaturaParcial() {
     estado.pagamentoData = dataPag;
 
     aplicarPagamentoFatura(t, dado);
+
+    // A linha sai do vencimento e passa a aparecer no dia do pagamento.
+    const dia = dataPagamentoFatura(t);
+    if (dia) t.data = dia;
+
     estado.erro = null;
     estado.erroCodigo = null;
 
@@ -2013,6 +2052,10 @@ async function desfazerPagamentoFatura() {
       t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
 
     aplicarPagamentoFatura(t, dado);
+
+    const dia = dataPagamentoFatura(t);
+    t.data = dia || t.fatura.vencimento;
+
     estado.erro = null;
     estado.erroCodigo = null;
 
