@@ -139,6 +139,10 @@ function dataLonga(chave) {
 
 const POR_PAGINA = 10;
 
+// Busca em lotes: o p_limit da RPC truncava a lista em períodos cheios.
+const LOTE = 200;
+const MAX_LOTES = 60;
+
 const estado = {
   ctx: null,
   itens: [],
@@ -154,7 +158,7 @@ const estado = {
   ordem: 'data-desc',
   pagina: 1,
   porPagina: POR_PAGINA,
-  limite: 3000,
+  lote: LOTE,
   carregando: false,
   erro: null,
   erroCodigo: null,
@@ -2076,6 +2080,35 @@ if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
   else if (typeof consulta.addListener === 'function') consulta.addListener(aoTrocar);
 }
 
+// Busca o período inteiro em lotes. O p_limit da RPC cortava a lista quando
+// o período tinha muitos lançamentos. Aqui o offset avança pelo número de
+// linhas realmente devolvidas, e o laço para quando não vem nada novo — o que
+// também protege contra uma RPC que ignore o offset e repita a mesma página.
+async function carregarTodos(inicio, fim) {
+  const vistos = new Map();
+  let offset = 0;
+
+  for (let lote = 0; lote < MAX_LOTES; lote += 1) {
+    const dado = await transacoesListar(inicio, fim, { limit: estado.lote, offset });
+    const brutos = lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows']);
+
+    if (!brutos.length) break;
+
+    let novos = 0;
+    brutos.forEach((t) => {
+      const id = String(pegar(t, ['id', 'transacao_id', 'uuid'], '') || '');
+      if (!id || vistos.has(id)) return;
+      vistos.set(id, t);
+      novos += 1;
+    });
+
+    if (!novos) break;
+    offset += brutos.length;
+  }
+
+  return Array.from(vistos.values());
+}
+
 export async function renderTransferencias(ctx) {
   const slot = document.getElementById('transf-corpo');
   if (!slot) return;
@@ -2098,21 +2131,18 @@ export async function renderTransferencias(ctx) {
   pintarTabela();
 
   try {
-    // Uma única chamada, dentro do período e sem filtro de banco: compra de
-    // cartão não tem banco_id e o filtro de conta zerava a lista. O filtro de
-    // conta é aplicado depois, no cliente, por filtrarLista.
-    const [dado, pessoas, eu] = await Promise.all([
-      transacoesListar(ctx.inicio, ctx.fim, {
-        limit: estado.limite,
-        offset: 0
-      }),
+    // Sem filtro de banco na chamada: compra de cartão não tem banco_id e o
+    // filtro de conta zerava a lista. O filtro de conta é aplicado depois, no
+    // cliente, por filtrarLista.
+    const [brutos, pessoas, eu] = await Promise.all([
+      carregarTodos(ctx.inicio, ctx.fim),
       pessoasListar().catch(() => null),
       usuarioAtual().catch(() => null)
     ]);
 
     if (estado.ctx !== ctx) return;
 
-    const todos = normalizar(dado);
+    const todos = normalizar(brutos);
 
     const ids = todos.map((t) => t.id).filter(Boolean);
     const divisoes = await divisoesListar(ids).catch(() => null);
