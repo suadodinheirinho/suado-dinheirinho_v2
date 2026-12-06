@@ -2973,3 +2973,23 @@ span#user-avatar{
 .btn-primario{background:#14284B;color:#fff}
 .btn-primario:disabled{opacity:.6;cursor:not-allowed}
 .btn-secundario{background:transparent;border-color:rgba(15,23,42,.18);color:#14284B}
+
+/* ---- cartões: textos sem corte ---- */
+.cartao-visual__topo > div{flex:1 1 auto;min-width:0}
+.cartao-visual__nome{line-height:1.25;overflow-wrap:anywhere}
+.cartao-visual__bandeira{overflow-wrap:anywhere}
+.cartao-visual__icone{
+  flex:0 0 auto;max-width:38px;
+  font-size:13px;line-height:1.1;text-align:right;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.cartao-visual__logo{flex:0 0 auto}
+.cartao-visual__limite{font-size:clamp(18px,4.4vw,22px);overflow-wrap:anywhere}
+.cartao-visual__meta{overflow-wrap:anywhere}
+.cartao-visual__pe{flex-wrap:wrap}
+.cartao-visual__fatura{min-width:0}
+.cartao-visual__fatura strong{white-space:nowrap}
+
+/* o bloco da tabela tem overflow:hidden e canto arredondado:
+   sem padding no topo, o selo "FATURAS" é cortado */
+.cartoes-grade + .lanc-bloco .lanc-topo{padding:16px 18px 0}

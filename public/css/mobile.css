@@ -351,3 +351,8 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .cartao-visual{min-height:158px}
   .cartao-visual__limite{font-size:20px}
 }
+
+@media (max-width: 560px) {
+  .cartao-visual__icone{max-width:32px;font-size:12px}
+  .cartoes-grade + .lanc-bloco .lanc-topo{padding:14px 14px 0}
+}
