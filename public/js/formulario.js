@@ -4,10 +4,12 @@
 
 import {
   transacaoSalvar,
+  transacaoSalvarParcelada,
   transacaoObter,
   pessoasListar,
   usuarioAtual,
-  contasSaldos
+  contasSaldos,
+  cartoesListar
 } from './dados.js';
 
 import {
@@ -82,6 +84,7 @@ const estado = {
   item: null,
   onSalvo: null,
   bancos: [],
+  cartoes: [],
   pessoas: [],
   eu: null,
   apoioCarregado: false,
@@ -99,6 +102,10 @@ function formulario() {
 function campo(nome) {
   const f = formulario();
   return f ? f.elements.namedItem(nome) : null;
+}
+
+function editando() {
+  return Boolean(estado.item && estado.item.id);
 }
 
 /* ==== categorias por tipo ==== */
@@ -138,22 +145,49 @@ const FORMAS_PAGAMENTO = [
   { chave: 'pix', rotulo: 'Pix' },
   { chave: 'dinheiro', rotulo: 'Dinheiro' },
   { chave: 'debito', rotulo: 'Cartão de débito' },
-  { chave: 'credito', rotulo: 'Cartão de crédito' },
+  { chave: 'credito', rotulo: 'Cartão de crédito (outro)' },
   { chave: 'boleto', rotulo: 'Boleto' },
   { chave: 'transferencia', rotulo: 'Transferência bancária' },
   { chave: 'vale', rotulo: 'Vale alimentação/refeição' }
 ];
 
+const PREFIXO_CARTAO = 'cartao:';
+
+function cartaoPorChave(chave) {
+  const s = String(chave || '');
+  if (s.indexOf(PREFIXO_CARTAO) !== 0) return null;
+  const id = s.slice(PREFIXO_CARTAO.length);
+  return estado.cartoes.find((c) => c.id === id) || null;
+}
+
 function opcoesFormaPagamento() {
-  return ['<option value="">Não informar</option>']
+  const base = ['<option value="">Não informar</option>']
     .concat(FORMAS_PAGAMENTO.map((f) =>
-      '<option value="' + esc(f.chave) + '">' + esc(f.rotulo) + '</option>'))
-    .join('');
+      '<option value="' + esc(f.chave) + '">' + esc(f.rotulo) + '</option>'));
+
+  if (estado.cartoes.length) {
+    base.push('<optgroup label="Cartões cadastrados">' +
+      estado.cartoes.map((c) =>
+        '<option value="' + esc(PREFIXO_CARTAO + c.id) + '">' +
+        esc(c.nome + (c.bandeira ? ' · ' + c.bandeira : '')) + '</option>').join('') +
+      '</optgroup>');
+  }
+
+  return base.join('');
 }
 
 function formaPagamentoExiste(chave) {
   if (!chave) return false;
+  if (cartaoPorChave(chave)) return true;
   return FORMAS_PAGAMENTO.some((f) => f.chave === chave);
+}
+
+function pintarFormas() {
+  const alvo = campo('forma_pagamento');
+  if (!alvo) return;
+  const atual = alvo.value;
+  alvo.innerHTML = opcoesFormaPagamento();
+  alvo.value = formaPagamentoExiste(atual) ? atual : '';
 }
 
 /* ==== montagem ==== */
@@ -291,7 +325,7 @@ function removerDestino() {
   if (bloco) bloco.remove();
 }
 
-/* ==== apoio (contas e pessoas) ==== */
+/* ==== apoio (contas, cartões e pessoas) ==== */
 
 function bancosDe(dado) {
   return lista(dado, ['contas', 'bancos', 'itens', 'dados', 'registros', 'rows'])
@@ -302,6 +336,17 @@ function bancosDe(dado) {
       cor: String(pegar(b, ['cor', 'banco_cor'], '') || '')
     }))
     .filter((b) => b.id && b.nome);
+}
+
+function cartoesDe(dado) {
+  return lista(dado, ['cartoes', 'itens', 'dados'])
+    .map((c) => ({
+      id: String(pegar(c, ['id', 'cartao_id'], '') || ''),
+      nome: String(pegar(c, ['nome', 'apelido'], 'Cartão') || 'Cartão'),
+      bandeira: String(pegar(c, ['bandeira'], '') || ''),
+      diaVencimento: num(pegar(c, ['dia_vencimento'], 0))
+    }))
+    .filter((c) => c.id);
 }
 
 function pessoasDe(dado) {
@@ -317,18 +362,21 @@ function pessoasDe(dado) {
 async function carregarApoio() {
   if (estado.apoioCarregado) return;
 
-  const [contas, pessoas, eu] = await Promise.all([
+  const [contas, pessoas, eu, cartoes] = await Promise.all([
     contasSaldos().catch(() => null),
     pessoasListar().catch(() => null),
-    usuarioAtual().catch(() => null)
+    usuarioAtual().catch(() => null),
+    cartoesListar().catch(() => null)
   ]);
 
   estado.bancos = bancosDe(contas);
   estado.pessoas = pessoasDe(pessoas);
   estado.eu = eu;
+  estado.cartoes = cartoesDe(cartoes);
   estado.apoioCarregado = true;
 
   pintarBancos();
+  pintarFormas();
 }
 
 function pintarBancos() {
@@ -396,11 +444,145 @@ function sincronizarFormaPagamento(selecionada) {
   if (tipo === 'transferencia') {
     alvo.value = 'transferencia';
     alvo.disabled = true;
+    sincronizarParcelamento();
     return;
   }
 
   alvo.disabled = false;
   alvo.value = formaPagamentoExiste(atual) ? atual : '';
+  sincronizarParcelamento();
+}
+
+/* ==== parcelamento ==== */
+
+function opcoesParcelas() {
+  const itens = [];
+  for (let i = 1; i <= 24; i += 1) {
+    itens.push('<option value="' + i + '">' + (i === 1 ? 'À vista' : i + 'x') + '</option>');
+  }
+  return itens.join('');
+}
+
+function parcelasAtuais() {
+  return Math.max(1, num(campo('parcelas_total') ? campo('parcelas_total').value : 1) || 1);
+}
+
+function modoParcela() {
+  return parcelasAtuais() > 1 &&
+    (campo('valor_modo') ? campo('valor_modo').value : 'total') === 'parcela';
+}
+
+function totalEfetivo(informado) {
+  return modoParcela() ? reais(centavos(informado) * parcelasAtuais()) : informado;
+}
+
+function blocoParcelamento() {
+  const raiz = el('form-transacao');
+  return raiz ? raiz.querySelector('[data-parcelamento]') : null;
+}
+
+function criarParcelamento() {
+  const raiz = el('form-transacao');
+  const grade = raiz ? raiz.querySelector('.form__grade') : null;
+  if (!grade) return null;
+
+  const existente = grade.querySelector('[data-parcelamento]');
+  if (existente) return existente;
+
+  const bloco = document.createElement('div');
+  bloco.className = 'campo campo--largo parcelamento';
+  bloco.setAttribute('data-parcelamento', '');
+  bloco.innerHTML =
+    '<div class="parcelamento__grade">' +
+      '<label class="campo">' +
+        '<span class="campo__rotulo">Parcelas</span>' +
+        '<select name="parcelas_total">' + opcoesParcelas() + '</select>' +
+      '</label>' +
+      '<label class="campo">' +
+        '<span class="campo__rotulo">Valor informado é</span>' +
+        '<select name="valor_modo">' +
+          '<option value="total">Total da compra</option>' +
+          '<option value="parcela">Valor da parcela</option>' +
+        '</select>' +
+      '</label>' +
+      '<label class="campo" data-venc-campo hidden>' +
+        '<span class="campo__rotulo">1º vencimento</span>' +
+        '<input type="date" name="data_vencimento">' +
+      '</label>' +
+    '</div>' +
+    '<p class="parcelamento__resumo" data-parcelamento-resumo></p>';
+
+  grade.appendChild(bloco);
+  return bloco;
+}
+
+function sincronizarParcelamento() {
+  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
+  const forma = campo('forma_pagamento') ? campo('forma_pagamento').value : '';
+  const cartao = cartaoPorChave(forma);
+  const credito = forma === 'credito' || Boolean(cartao);
+  const deveMostrar = tipo === 'despesa' && credito;
+
+  if (!deveMostrar) {
+    const bloco = blocoParcelamento();
+    if (bloco) bloco.remove();
+    return;
+  }
+
+  const bloco = criarParcelamento();
+  if (!bloco) return;
+
+  const venc = bloco.querySelector('[data-venc-campo]');
+  if (venc) venc.hidden = Boolean(cartao);
+
+  const inputVenc = campo('data_vencimento');
+  if (inputVenc && !inputVenc.value) {
+    inputVenc.value = campo('data') && campo('data').value ? campo('data').value : hojeISO();
+  }
+
+  const selParcelas = campo('parcelas_total');
+  const selModo = campo('valor_modo');
+  if (selParcelas) selParcelas.disabled = editando();
+  if (selModo) selModo.disabled = editando();
+
+  resumoParcelamento();
+}
+
+function resumoParcelamento() {
+  const raiz = el('form-transacao');
+  const alvo = raiz ? raiz.querySelector('[data-parcelamento-resumo]') : null;
+  if (!alvo) return;
+
+  const parcelas = parcelasAtuais();
+  const informado = num(campo('valor') ? campo('valor').value : '');
+
+  if (editando() && parcelas > 1) {
+    alvo.textContent = 'Parcela de um lançamento parcelado — a edição altera apenas este registro.';
+    alvo.className = 'parcelamento__resumo';
+    return;
+  }
+
+  if (informado <= 0) {
+    alvo.textContent = 'Informe o valor para ver o resumo das parcelas.';
+    alvo.className = 'parcelamento__resumo';
+    return;
+  }
+
+  const total = totalEfetivo(informado);
+  const centTotal = centavos(total);
+  const base = Math.floor(centTotal / parcelas);
+  const resto = centTotal - base * parcelas;
+
+  if (parcelas <= 1) {
+    alvo.textContent = 'À vista: ' + brl(total) + '.';
+    alvo.className = 'parcelamento__resumo parcelamento__resumo--ok';
+    return;
+  }
+
+  alvo.textContent = parcelas + 'x de ' + brl(reais(base)) +
+    (resto > 0 ? ' (1ª de ' + brl(reais(base + resto)) + ')' : '') +
+    ' — total ' + brl(total) + '.';
+  alvo.className = 'parcelamento__resumo parcelamento__resumo--ok';
 }
 
 function sincronizarTipo() {
@@ -425,7 +607,7 @@ function somaRateio() {
 
 function totalAtual() {
   const direto = num(campo('valor') ? campo('valor').value : '');
-  if (direto > 0) return direto;
+  if (direto > 0) return totalEfetivo(direto);
   return somaRateio();
 }
 
@@ -436,6 +618,7 @@ function definirTotal(valor) {
 }
 
 function sincronizarTotal() {
+  if (modoParcela()) return;
   const soma = somaRateio();
   if (soma > 0) definirTotal(soma);
 }
@@ -614,6 +797,8 @@ function mesclar(item, completo) {
     subcategoria: String(pegar(completo, ['subcategoria', 'subcategoria_text'], base.subcategoria) || ''),
     status: String(pegar(completo, ['status', 'situacao'], base.status) || 'previsto'),
     forma_pagamento: String(pegar(completo, ['forma_pagamento', 'forma_pgto'], base.forma_pagamento) || ''),
+    cartao_id: String(pegar(completo, ['cartao_id'], '') || ''),
+    parcelas_total: num(pegar(completo, ['parcelas_total', 'parcelas'], 1)) || 1,
     banco: base.banco || {
       id: String(pegar(completo, ['banco_id', 'conta_id'], '') || ''),
       nome: ''
@@ -661,7 +846,15 @@ function preencherCampos(fonte) {
       : (item.status || 'previsto');
   }
 
-  sincronizarFormaPagamento(item.forma_pagamento || '');
+  const forma = item.cartao_id
+    ? PREFIXO_CARTAO + String(item.cartao_id)
+    : (item.forma_pagamento || '');
+
+  sincronizarFormaPagamento(forma);
+
+  if (campo('parcelas_total')) campo('parcelas_total').value = String(item.parcelas_total || 1);
+  if (campo('valor_modo')) campo('valor_modo').value = 'total';
+  sincronizarParcelamento();
 
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
   const total = num(item.valor);
@@ -700,10 +893,11 @@ function preencherCampos(fonte) {
 function coletar() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
   const transferencia = tipo === 'transferencia';
+  const edicao = editando();
 
   const doCampo = num(campo('valor') ? campo('valor').value : '');
   const daSoma = somaRateio();
-  const valor = reais(centavos(doCampo > 0 ? doCampo : daSoma));
+  const informado = reais(centavos(doCampo > 0 ? doCampo : daSoma));
 
   const data = campo('data') && campo('data').value ? campo('data').value : hojeISO();
 
@@ -717,11 +911,30 @@ function coletar() {
 
   const bancoId = campo('banco') && campo('banco').value ? Number(campo('banco').value) : null;
 
-  const formaPagamento = transferencia
+  const formaBruta = transferencia
     ? 'transferencia'
     : (campo('forma_pagamento') && campo('forma_pagamento').value
       ? campo('forma_pagamento').value
       : null);
+
+  const cartao = cartaoPorChave(formaBruta);
+  const formaPagamento = cartao ? 'credito' : formaBruta;
+
+  const parcelas = edicao
+    ? Math.max(1, num(estado.item && estado.item.parcelas_total) || 1)
+    : (cartao || formaPagamento === 'credito' ? parcelasAtuais() : 1);
+
+  const modo = !edicao && parcelas > 1 && campo('valor_modo')
+    ? campo('valor_modo').value
+    : 'total';
+
+  const venc = campo('data_vencimento') && campo('data_vencimento').value
+    ? campo('data_vencimento').value
+    : null;
+
+  const valor = !edicao && parcelas > 1 && modo === 'parcela'
+    ? reais(centavos(informado) * parcelas)
+    : informado;
 
   const dados = {
     tipo,
@@ -736,8 +949,13 @@ function coletar() {
     subcategoria_text: subcategoria,
     banco_id: bancoId,
     forma_pagamento: formaPagamento,
-    status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto')
+    status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto'),
+    parcelas_total: parcelas,
+    valor_modo: modo
   };
+
+  if (cartao) dados.cartao_id = Number(cartao.id);
+  if (venc && !cartao) dados.data_vencimento = venc;
 
   if (transferencia) {
     dados.banco_destino_id = campo('banco_destino') && campo('banco_destino').value
@@ -803,7 +1021,7 @@ async function enviar(ev) {
 
   const dados = coletar();
 
-  if (dados.valor > 0) definirTotal(dados.valor);
+  if (dados.valor > 0 && !modoParcela()) definirTotal(dados.valor);
 
   const problema = validar(dados);
 
@@ -822,7 +1040,9 @@ async function enviar(ev) {
   console.info('[lançamento] enviando', dados);
 
   try {
-    const retorno = await transacaoSalvar(id, dados);
+    const retorno = !id && dados.parcelas_total > 1
+      ? await transacaoSalvarParcelada(id, dados)
+      : await transacaoSalvar(id, dados);
 
     if (retorno && typeof retorno === 'object' && !Array.isArray(retorno)) {
       const falha = retorno.erro || retorno.error || retorno.message;
@@ -831,7 +1051,7 @@ async function enviar(ev) {
     }
 
     fecharFormulario();
-    if (aoSalvo) await aoSalvo();
+    if (aoSalvar) await aoSalvar();
   } catch (e) {
     console.warn('[lançamento] falhou', dados, e);
     mostrarErro(e && e.message ? e.message : String(e));
@@ -924,11 +1144,21 @@ function ligar() {
       return;
     }
 
+    if (alvo.name === 'forma_pagamento') { sincronizarParcelamento(); return; }
+
+    if (alvo.name === 'parcelas_total' || alvo.name === 'valor_modo') {
+      sincronizarParcelamento();
+      distribuirIgual();
+      resumoParcelamento();
+      return;
+    }
+
     if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
 
     if (alvo.name === 'valor') {
       distribuirIgual();
       sincronizarTotal();
+      resumoParcelamento();
       return;
     }
 
@@ -953,7 +1183,7 @@ function ligar() {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.name === 'valor') { distribuirIgual(); return; }
+    if (alvo.name === 'valor') { distribuirIgual(); resumoParcelamento(); return; }
 
     const idValor = alvo.getAttribute('data-rateio-valor');
     if (idValor) {

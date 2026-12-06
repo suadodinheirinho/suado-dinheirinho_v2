@@ -118,6 +118,9 @@ export const transacaoObter = (id) => chamar('web_obter_transacao', { p_id: Numb
 export const transacaoSalvar = (id, dados) =>
   chamar('web_salvar_transacao', { p_id: id ? Number(id) : null, p_dados: dados });
 
+export const transacaoSalvarParcelada = (id, dados) =>
+  chamar('web_salvar_lancamento', { p_id: id ? Number(id) : null, p_dados: dados });
+
 export const transacaoAlternarStatus = (id) =>
   chamar('web_alternar_status_transacao', { p_id: Number(id) });
 
