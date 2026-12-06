@@ -1060,6 +1060,11 @@ export async function renderizar() {
 
   const p = periodoAtual();
 
+  if (rota === 'faturas') {
+    await renderCartoes();
+    return;
+  }
+
   if (rota === 'transferencias') {
     await carregarBancos();
     if (seq !== renderSeq) return;
@@ -1221,9 +1226,7 @@ window.addEventListener('keydown', (ev) => {
   if (estado.diaAberto) fecharDia();
   fecharDetalhe();
   fecharDetalheTransacao();
-  fecharCartaoModal();if (estado.diaAberto) fecharDia();
-  fecharDetalhe();
-  fecharDetalheTransacao();
+  fecharCartaoModal();
 });
 
 document.addEventListener('pagamento:atualizado', () => {
