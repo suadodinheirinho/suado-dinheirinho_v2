@@ -168,6 +168,7 @@ const estado = {
   pagamentosFatura: {},
   contas: [],
   pagamentoBanco: '',
+  pagamentoData: '',
   faturaPagando: null,
   ocupado: null
 };
@@ -1746,6 +1747,12 @@ function pintarPagamento() {
     banco.disabled = quitado;
   }
 
+  const data = el.querySelector('[data-pagamento-data]');
+  if (data) {
+    data.value = estado.pagamentoData || dataHoje();
+    data.disabled = quitado;
+  }
+
   const confirmar = el.querySelector('[data-pagamento-confirmar]');
   if (confirmar) {
     confirmar.disabled = quitado;
@@ -1754,6 +1761,14 @@ function pintarPagamento() {
 
   const desfazer = el.querySelector('[data-pagamento-desfazer]');
   if (desfazer) desfazer.hidden = pago <= 0;
+}
+
+// Data local em ISO, sem passar por UTC (que adianta um dia à noite no Brasil).
+function dataHoje() {
+  const d = new Date();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return d.getFullYear() + '-' + mes + '-' + dia;
 }
 
 // Contas da casa para escolher de onde saiu o dinheiro do pagamento.
@@ -1813,6 +1828,10 @@ function modalPagamento() {
             <select data-pagamento-banco required></select>
           </label>
           <label class="campo">
+            <span class="campo__rotulo">Data do pagamento</span>
+            <input type="date" data-pagamento-data required>
+          </label>
+          <label class="campo">
             <span class="campo__rotulo">Valor do pagamento</span>
             <input type="number" step="0.01" min="0.01" inputmode="decimal"
               data-pagamento-valor autocomplete="off" required>
@@ -1869,8 +1888,16 @@ function modalPagamento() {
 
   el.addEventListener('change', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
-    if (!alvo || !alvo.matches('[data-pagamento-banco]')) return;
-    estado.pagamentoBanco = alvo.value || '';
+    if (!alvo) return;
+
+    if (alvo.matches('[data-pagamento-banco]')) {
+      estado.pagamentoBanco = alvo.value || '';
+      return;
+    }
+
+    if (alvo.matches('[data-pagamento-data]')) {
+      estado.pagamentoData = alvo.value || '';
+    }
   });
 
   return el;
@@ -1892,6 +1919,11 @@ async function abrirPagamentoFatura(t) {
     }
     banco.value = estado.pagamentoBanco;
   }
+
+  if (!estado.pagamentoData) estado.pagamentoData = dataHoje();
+
+  const data = el.querySelector('[data-pagamento-data]');
+  if (data) data.value = estado.pagamentoData;
 
   pintarPagamento();
 
@@ -1915,12 +1947,14 @@ async function pagarFaturaParcial() {
 
   const input = el.querySelector('[data-pagamento-valor]');
   const bancoSel = el.querySelector('[data-pagamento-banco]');
+  const dataSel = el.querySelector('[data-pagamento-data]');
   const erro = el.querySelector('[data-pagamento-erro]');
   const confirmar = el.querySelector('[data-pagamento-confirmar]');
 
   const valor = Math.round(num(input && input.value) * 100) / 100;
   const restante = restanteFatura(t);
   const bancoId = bancoSel && bancoSel.value ? String(bancoSel.value) : '';
+  const dataPag = dataSel && dataSel.value ? String(dataSel.value) : '';
 
   const falhar = (msg) => {
     if (erro) { erro.textContent = msg; erro.hidden = false; }
@@ -1929,6 +1963,7 @@ async function pagarFaturaParcial() {
   if (erro) erro.hidden = true;
 
   if (!bancoId) { falhar('Selecione a conta que pagou a fatura.'); return; }
+  if (!dataPag) { falhar('Informe a data do pagamento.'); return; }
   if (!(valor > 0)) { falhar('Informe um valor maior que zero.'); return; }
   if (valor > restante + 0.001) {
     falhar('O valor é maior que o restante da fatura (' + brl(restante) + ').');
@@ -1940,9 +1975,10 @@ async function pagarFaturaParcial() {
 
   try {
     const dado = await cartaoFaturaPagarParcial(
-      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, valor, bancoId);
+      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, valor, bancoId, dataPag);
 
     estado.pagamentoBanco = bancoId;
+    estado.pagamentoData = dataPag;
 
     aplicarPagamentoFatura(t, dado);
     estado.erro = null;
