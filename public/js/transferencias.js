@@ -7,13 +7,17 @@
 // O selo do valor segue a regra: switch ligado + responsável único = Finalizado;
 // switch ligado + vários responsáveis = Em aberto até todos quitarem.
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
+// Compras de cartão são agrupadas em uma linha por fatura ("Fatura Dezembro 2026 (Cartão A)").
 import {
   transacoesListar,
   transacaoAlternarStatus,
   transacaoExcluir,
   divisoesListar,
   pessoasListar,
-  usuarioAtual
+  usuarioAtual,
+  cartoesListar,
+  cartaoFaturas,
+  cartaoFaturaPagar
 } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
@@ -72,16 +76,34 @@ function ehRpcAusente(msg) {
     s.indexOf('pgrst202') >= 0;
 }
 
+function toast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.dataset.visivel = 'true';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.dataset.visivel = 'false'; }, 3200);
+}
+
 /* ==== datas ==== */
 
 const DIAS_LONGOS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira',
   'quinta-feira', 'sexta-feira', 'sábado'];
+
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
 const capitalizar = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function parseISO(s) {
   const p = String(s || '').split('-');
   return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function iso(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
 }
 
 function brDataCurta(chave) {
@@ -104,6 +126,9 @@ const POR_PAGINA = 10;
 const estado = {
   ctx: null,
   itens: [],
+  linhas: [],
+  ciclos: new Map(),
+  cartoes: new Map(),
   busca: '',
   tipo: '',
   status: '',
@@ -312,6 +337,8 @@ function normalizar(dado) {
         valor: num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
         categoria: String(campo(t, ['categoria_text', 'categoria', 'categoria_nome', 'plano_conta'], '') || ''),
         subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
+        cartao_id: String(campo(t, ['cartao_id', 'card_id'], '') || ''),
+        cartao_nome: String(campo(t, ['cartao_nome', 'cartao_apelido'], '') || ''),
         banco: bancoLado(t, CHAVES_BANCO),
         destino: bancoLado(t, CHAVES_DESTINO),
         responsaveis: responsaveisLado(t),
@@ -559,6 +586,7 @@ function marcadoDe(t) {
 }
 
 function rotuloAlternar(t, marcado) {
+  if (t.fatura) return marcado ? 'Fatura paga' : 'Pagar a fatura';
   if (t.responsaveis && t.responsaveis.length > 1) {
     return marcado ? 'Desfazer o pagamento da minha parte' : 'Pagar a minha parte';
   }
@@ -667,6 +695,21 @@ function valorCartao(t) {
     sinal + brl(v) + '</span>';
 }
 
+function acoesHtml(t) {
+  if (t.fatura) {
+    return '<button class="btn-acao" type="button" data-acao="ver" data-id="' + esc(t.id) + '" title="Ver lançamentos" aria-label="Ver lançamentos">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' +
+      '</button>';
+  }
+
+  return '<button class="btn-acao" type="button" data-acao="editar" data-id="' + esc(t.id) + '" title="Editar" aria-label="Editar">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>' +
+    '</button>' +
+    '<button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="' + esc(t.id) + '" title="Excluir" aria-label="Excluir">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>' +
+    '</button>';
+}
+
 function cartaoHtml(t) {
   const marcado = marcadoDe(t);
   const ocupado = estado.ocupado === t.id;
@@ -712,14 +755,7 @@ function cartaoHtml(t) {
           <div class="lanc-cartao__pe">
             ${avataresPessoaHtml(t.responsaveis)}
             <span class="lanc-cartao__parte">${rodape}${selo}</span>
-            <span class="lanc-cartao__acoes">
-              <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" aria-label="Editar">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
-              </button>
-              <button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="${esc(t.id)}" aria-label="Excluir">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>
-              </button>
-            </span>
+            <span class="lanc-cartao__acoes">${acoesHtml(t)}</span>
           </div>
         </article>
       </td>
@@ -755,15 +791,157 @@ function linhaHtml(t) {
       <td class="col-cat">${categoriaCelula(t)}</td>
       <td class="col-resp">${responsavelCelula(t)}</td>
       <td class="num col-valor">${valorCelula(t)}</td>
-      <td class="col-acoes">
-        <button class="btn-acao" type="button" data-acao="editar" data-id="${esc(t.id)}" title="Editar" aria-label="Editar">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
-        </button>
-        <button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="${esc(t.id)}" title="Excluir" aria-label="Excluir">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>
-        </button>
-      </td>
+      <td class="col-acoes">${acoesHtml(t)}</td>
     </tr>`;
+}
+
+/* ==== faturas de cartão ==== */
+
+async function carregarCiclos(itens) {
+  estado.ciclos = new Map();
+  estado.cartoes = new Map();
+
+  const ids = [];
+  (itens || []).forEach((t) => {
+    if (t.cartao_id && ids.indexOf(t.cartao_id) < 0) ids.push(t.cartao_id);
+  });
+
+  if (!ids.length) return;
+
+  try {
+    const dado = await cartoesListar();
+    lista(dado, ['cartoes', 'itens', 'dados']).forEach((c) => {
+      const id = String(pegar(c, ['id', 'cartao_id'], '') || '');
+      if (!id) return;
+      estado.cartoes.set(id, {
+        id,
+        nome: String(pegar(c, ['nome', 'apelido', 'name'], 'Cartão') || 'Cartão'),
+        diaFechamento: num(pegar(c, ['dia_fechamento', 'fechamento'], 0)),
+        diaVencimento: num(pegar(c, ['dia_vencimento', 'vencimento'], 0))
+      });
+    });
+  } catch (e) {
+    /* segue com o rótulo pelo mês da compra */
+  }
+
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const dado = await cartaoFaturas(id, 12);
+      const faturas = lista(dado, ['faturas', 'itens', 'dados'])
+        .map((f) => ({
+          inicio: String(pegar(f, ['inicio'], '') || '').slice(0, 10),
+          fim: String(pegar(f, ['fim'], '') || '').slice(0, 10),
+          vencimento: String(pegar(f, ['vencimento', 'ref'], '') || '').slice(0, 10)
+        }))
+        .filter((f) => f.inicio && f.fim);
+
+      estado.ciclos.set(id, faturas);
+    } catch (e) {
+      estado.ciclos.set(id, []);
+    }
+  }));
+}
+
+function cicloDe(t) {
+  const faturas = estado.ciclos.get(String(t.cartao_id || '')) || [];
+  const achada = faturas.find((f) => t.data >= f.inicio && t.data <= f.fim);
+  if (achada) return achada;
+
+  const p = String(t.data || '').split('-');
+  if (p.length < 3) return null;
+
+  const ano = Number(p[0]);
+  const mes = Number(p[1]) - 1;
+  if (!Number.isFinite(ano) || !Number.isFinite(mes)) return null;
+
+  return {
+    inicio: iso(new Date(ano, mes, 1)),
+    fim: iso(new Date(ano, mes + 1, 0)),
+    vencimento: iso(new Date(ano, mes + 1, 0))
+  };
+}
+
+function rotuloFatura(ciclo) {
+  const base = String((ciclo && (ciclo.vencimento || ciclo.fim)) || '').slice(0, 10);
+  const p = base.split('-');
+  if (p.length < 3) return 'Fatura do ciclo';
+  const nome = MESES[Number(p[1]) - 1] || '';
+  return 'Fatura ' + capitalizar(nome) + ' de ' + p[0];
+}
+
+function agruparFaturas(itens) {
+  const saida = [];
+  const mapa = new Map();
+
+  itens.forEach((t) => {
+    if (!t.cartao_id) { saida.push(t); return; }
+
+    const ciclo = cicloDe(t);
+    if (!ciclo) { saida.push(t); return; }
+
+    const chave = t.cartao_id + '|' + ciclo.inicio;
+    let grupo = mapa.get(chave);
+
+    if (!grupo) {
+      const cartao = estado.cartoes.get(String(t.cartao_id)) || null;
+      const nome = (cartao && cartao.nome) || t.cartao_nome || 'Cartão';
+
+      grupo = {
+        id: 'fatura:' + chave,
+        data: ciclo.vencimento || ciclo.fim,
+        descricao: rotuloFatura(ciclo) + ' (' + nome + ')',
+        tipo: 'fatura',
+        status: 'realizado',
+        valor: 0,
+        categoria: '',
+        subcategoria: '',
+        cartao_id: String(t.cartao_id),
+        cartao_nome: nome,
+        banco: { id: '', nome, logo: '', icone: '💳', cor: '' },
+        destino: { id: '', nome: '', logo: '', icone: '', cor: '' },
+        responsaveis: [],
+        responsavel: null,
+        fatura: {
+          cartaoId: String(t.cartao_id),
+          cartaoNome: nome,
+          inicio: ciclo.inicio,
+          fim: ciclo.fim,
+          vencimento: ciclo.vencimento || ciclo.fim,
+          rotulo: rotuloFatura(ciclo),
+          itens: []
+        }
+      };
+
+      mapa.set(chave, grupo);
+      saida.push(grupo);
+    }
+
+    grupo.fatura.itens.push(t);
+    grupo.valor += Math.abs(t.valor);
+
+    if (!ehRealizado(t.status)) grupo.status = 'previsto';
+
+    t.responsaveis.forEach((r) => {
+      const marca = String(r.id || '') || ('nome:' + normalizarNome(r.nome));
+      let alvo = grupo.responsaveis.find((x) =>
+        (String(x.id || '') || ('nome:' + normalizarNome(x.nome))) === marca);
+
+      if (!alvo) {
+        alvo = { id: r.id, nome: r.nome, avatar: r.avatar, valor: 0, eu: false };
+        grupo.responsaveis.push(alvo);
+      }
+
+      alvo.valor += num(r.valor);
+      if (r.eu) alvo.eu = true;
+    });
+  });
+
+  saida.forEach((t) => {
+    if (!t.fatura) return;
+    t.responsavel = t.responsaveis[0] || null;
+  });
+
+  return saida;
 }
 
 /* ==== barra de filtros (nível da página) ==== */
@@ -945,7 +1123,10 @@ function filtrar() {
   const termo = estado.busca.trim().toLowerCase();
 
   const saida = estado.itens.filter((t) => {
-    if (estado.tipo && t.tipo !== estado.tipo) return false;
+    if (estado.tipo && t.tipo !== estado.tipo) {
+      const viraFatura = estado.tipo === 'fatura' && Boolean(t.cartao_id);
+      if (!viraFatura) return false;
+    }
     if (estado.status && chaveStatus(t.status) !== chaveStatus(estado.status)) return false;
     if (estado.categoria && t.categoria !== estado.categoria) return false;
     if (estado.subcategoria && t.subcategoria !== estado.subcategoria) return false;
@@ -969,12 +1150,28 @@ function filtrar() {
     return texto.indexOf(termo) >= 0;
   });
 
+  return ordenar(saida);
+}
+
+function ordenar(saida) {
   if (estado.ordem === 'data-asc') saida.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
   else if (estado.ordem === 'valor-desc') saida.sort((a, b) => b.valor - a.valor);
   else if (estado.ordem === 'valor-asc') saida.sort((a, b) => a.valor - b.valor);
   else saida.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 
   return saida;
+}
+
+// Lista exibida na tabela: compras de cartão viram uma linha por fatura.
+function filtrarTabela() {
+  const brutos = filtrar();
+  const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
+
+  let linhas = agrupar ? agruparFaturas(brutos) : brutos;
+  if (estado.tipo) linhas = linhas.filter((t) => t.tipo === estado.tipo);
+
+  estado.linhas = ordenar(linhas);
+  return estado.linhas;
 }
 
 // Saldo da lista considerando apenas a parte do usuário logado.
@@ -1138,7 +1335,7 @@ function pintarTabelaInterno() {
     return;
   }
 
-  const itens = filtrar();
+  const itens = filtrarTabela();
   atualizarContagem(itens);
 
   if (!itens.length) {
@@ -1210,7 +1407,47 @@ function responsaveisDetalheHtml(t) {
     </div>`;
 }
 
+function detalheFaturaHtml(t) {
+  const f = t.fatura;
+
+  const linhas = f.itens.map((i) => {
+    const meta = [brDataCurta(i.data), i.categoria ? rotuloCategoria(i.categoria) : '']
+      .filter(Boolean).join(' · ');
+
+    return `
+      <li class="dia-item">
+        <div class="dia-item__texto">
+          <span class="dia-item__nome">${esc(i.descricao || 'Lançamento')}</span>
+          <span class="dia-item__meta">${esc(meta || 'Sem categoria')}</span>
+        </div>
+        <div class="dia-item__lado">
+          <span class="dia-item__valor valor-neg">- ${brl(Math.abs(i.valor))}</span>
+        </div>
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="dia-kpis">
+      <div><span>Total da fatura</span><strong>${brl(t.valor)}</strong></div>
+      <div><span>Vencimento</span><strong>${esc(brDataCurta(f.vencimento) || '—')}</strong></div>
+      <div><span>Lançamentos</span><strong>${f.itens.length}</strong></div>
+    </div>
+
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">${esc(f.rotulo)}</span>
+        <span class="dia-secao__meta">${esc(f.cartaoNome)}</span>
+      </div>
+      <p class="transf-detalhe__meta">Ciclo ${esc(brDataCurta(f.inicio))} – ${esc(brDataCurta(f.fim))}</p>
+      <ul class="dia-lista">${linhas}</ul>
+    </div>
+
+    ${responsaveisDetalheHtml(t)}`;
+}
+
 function detalheHtml(t) {
+  if (t.fatura) return detalheFaturaHtml(t);
+
   const rotulo = t.categoria ? rotuloCategoria(t.categoria) : '';
   const sub = t.subcategoria ? rotuloCategoria(t.subcategoria) : '';
 
@@ -1285,8 +1522,12 @@ export function fecharDetalhe() {
   document.body.classList.remove('sem-rolagem');
 }
 
+function acharItem(id) {
+  return estado.linhas.find((i) => i.id === id) || estado.itens.find((i) => i.id === id) || null;
+}
+
 function abrirDetalhe(id) {
-  const t = estado.itens.find((i) => i.id === id);
+  const t = acharItem(id);
   if (!t) return;
 
   const el = modalShell();
@@ -1302,9 +1543,39 @@ function abrirDetalhe(id) {
 
 /* ==== controles ==== */
 
+async function alternarFatura(t) {
+  if (marcadoDe(t)) {
+    toast('Esta fatura já está paga.');
+    return;
+  }
+
+  const f = t.fatura;
+  if (!window.confirm('Marcar a ' + f.rotulo.toLowerCase() +
+    ' como paga? Os lançamentos do ciclo serão marcados como realizados.')) return;
+
+  estado.ocupado = t.id;
+  pintarTabela();
+
+  try {
+    await cartaoFaturaPagar(f.cartaoId, f.inicio, f.fim);
+    await renderTransferencias(estado.ctx);
+  } catch (e) {
+    estado.erro = e && e.message ? e.message : String(e);
+    estado.erroCodigo = ehRpcAusente(estado.erro) ? 'rpc-ausente' : 'generico';
+  } finally {
+    estado.ocupado = null;
+    pintarTabela();
+  }
+}
+
 async function alternarStatus(id) {
-  const t = estado.itens.find((i) => i.id === id);
+  const t = acharItem(id);
   if (!t || estado.ocupado) return;
+
+  if (t.fatura) {
+    await alternarFatura(t);
+    return;
+  }
 
   const multi = t.responsaveis && t.responsaveis.length > 1;
   const info = pagamentoDe(t);
@@ -1360,8 +1631,8 @@ async function alternarStatus(id) {
 }
 
 async function excluir(id) {
-  const t = estado.itens.find((i) => i.id === id);
-  if (!t || estado.ocupado) return;
+  const t = acharItem(id);
+  if (!t || estado.ocupado || t.fatura) return;
 
   const nome = t.descricao || rotuloTipo(t.tipo);
   if (!window.confirm('Excluir "' + nome + '"? Esta ação não pode ser desfeita.')) return;
@@ -1399,7 +1670,7 @@ function ligarTabela(slot) {
       if (pag.disabled) return;
 
       const alvoPag = pag.dataset.pag;
-      const itens = filtrar();
+      const itens = filtrarTabela();
       const totalPaginas = Math.max(1, Math.ceil(itens.length / estado.porPagina));
 
       let destino = estado.pagina;
@@ -1433,6 +1704,7 @@ function ligarTabela(slot) {
     if (acao === 'status') alternarStatus(id);
     else if (acao === 'excluir') excluir(id);
     else if (acao === 'editar') editar(id);
+    else if (acao === 'ver') abrirDetalhe(id);
   });
 }
 
@@ -1458,6 +1730,7 @@ export async function renderTransferencias(ctx) {
   estado.carregando = true;
   estado.erro = null;
   estado.erroCodigo = null;
+  estado.linhas = [];
 
   slot.innerHTML = shellHtml();
   ligarTabela(slot);
@@ -1487,6 +1760,10 @@ export async function renderTransferencias(ctx) {
 
     aplicarDivisoes(estado.itens, divisoes);
     resolverResponsaveis(estado.itens, mapaPessoas(pessoas), eu);
+
+    await carregarCiclos(estado.itens);
+    if (estado.ctx !== ctx) return;
+
     await carregarPagamentos(estado.itens);
 
     if (estado.ctx !== ctx) return;
@@ -1497,6 +1774,7 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
     const msg = e && e.message ? e.message : String(e);
     estado.itens = [];
+    estado.linhas = [];
     estado.pagamentos = {};
     estado.quitacoes = {};
     estado.erro = msg;
@@ -1510,8 +1788,8 @@ export async function renderTransferencias(ctx) {
 /* ==== edição ==== */
 
 function editar(id) {
-  const t = estado.itens.find((i) => i.id === id);
-  if (!t) return;
+  const t = acharItem(id);
+  if (!t || t.fatura) return;
 
   abrirFormulario({
     item: t,
@@ -1541,5 +1819,6 @@ if (typeof document !== 'undefined') {
     if (acao === 'status') alternarStatus(id);
     else if (acao === 'excluir') excluir(id);
     else if (acao === 'editar') editar(id);
+    else if (acao === 'ver') abrirDetalhe(id);
   });
 }
