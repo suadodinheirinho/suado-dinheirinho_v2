@@ -343,3 +343,11 @@ Overrides mobile. Carregar DEPOIS de web.css.
   span#user-avatar{width:30px;height:30px;flex:0 0 30px}
   .topo__btn--sino{width:32px;height:32px}
 }
+
+@media (max-width: 560px) {
+  .cartoes-topo{flex-direction:column;align-items:stretch}
+  .cartoes-grade{grid-template-columns:1fr}
+  .cartao-form__linha{grid-template-columns:1fr}
+  .cartao-visual{min-height:158px}
+  .cartao-visual__limite{font-size:20px}
+}

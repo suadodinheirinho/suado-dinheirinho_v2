@@ -20,6 +20,7 @@ import {
 } from './transferencias.js';
 import { agregar } from './agregados.js';
 import { renderTransacoes, fecharDetalheTransacao } from './transacoes.js';
+import { renderCartoes, fecharCartaoModal } from './cartoes.js';
 import { caminhoLogo, iconeCategoria, rotuloCategoria, preCarregarPresets } from './presets.js';
 
 /* ==== utilidades ==== */
@@ -1052,7 +1053,7 @@ export async function renderizar() {
 
   const rota = rotaAtual();
 
-  if (rota !== 'dashboard' && rota !== 'transferencias' && rota !== 'transacoes') {
+  if (rota !== 'dashboard' && rota !== 'faturas' && rota !== 'transferencias' && rota !== 'transacoes') {
     alvo.innerHTML = placeholder(rota);
     return;
   }
@@ -1218,6 +1219,9 @@ window.addEventListener('hashchange', () => { renderizar(); });
 window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
   if (estado.diaAberto) fecharDia();
+  fecharDetalhe();
+  fecharDetalheTransacao();
+  fecharCartaoModal();if (estado.diaAberto) fecharDia();
   fecharDetalhe();
   fecharDetalheTransacao();
 });

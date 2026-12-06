@@ -2940,3 +2940,36 @@ span#user-avatar{
 .lanc-selo{display:block;margin-top:4px}
 .lanc-selo .status-pagamento{font-size:10px;padding:1px 6px}
 .lanc-cartao__parte .status-pagamento{margin-left:6px}
+
+/* ---- tela de cartões ---- */
+.cartoes-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.cartoes-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:14px;margin-bottom:22px}
+.cartao-visual{position:relative;border-radius:16px;padding:16px 18px;color:#fff;overflow:hidden;min-height:170px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 24px rgba(15,23,42,.18)}
+.cartao-visual::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 100% 0%,rgba(255,255,255,.26),transparent 62%);pointer-events:none}
+.cartao-visual--ocupado{opacity:.6}
+.cartao-visual__topo{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;position:relative;z-index:1}
+.cartao-visual__nome{margin:0;font-size:14px;font-weight:700;letter-spacing:.01em}
+.cartao-visual__bandeira{margin:2px 0 0;font-size:10px;letter-spacing:.14em;text-transform:uppercase;opacity:.78}
+.cartao-visual__icone{font-size:16px;font-weight:700;opacity:.9}
+.cartao-visual__logo{width:34px;height:22px;object-fit:contain;filter:brightness(0) invert(1);opacity:.9}
+.cartao-visual__rotulo{margin:0;font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.72}
+.cartao-visual__limite{margin:4px 0 0;font-size:22px;font-weight:800;line-height:1.1;position:relative;z-index:1}
+.cartao-visual__barra{height:6px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:10px;position:relative;z-index:1}
+.cartao-visual__barra span{display:block;height:100%;border-radius:999px;background:#fff}
+.cartao-visual__meta{margin:6px 0 0;font-size:11px;line-height:1.45;opacity:.85}
+.cartao-visual__pe{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:12px;position:relative;z-index:1}
+.cartao-visual__fatura{text-align:right}
+.cartao-visual__fatura strong{display:block;font-size:15px;font-weight:700;margin-top:2px}
+.cartao-visual__acoes{display:flex;gap:6px;margin-top:12px;position:relative;z-index:1}
+.cartao-visual__acoes .btn-acao{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28);color:#fff}
+.cartao-visual__acoes .btn-acao svg{stroke:currentColor}
+
+.cartao-form{display:flex;flex-direction:column;gap:12px}
+.cartao-form__linha{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cartao-form__acoes{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+.cartao-form__erro{margin:0;font-size:12px;color:#dc2626}
+.campo--check{display:flex;align-items:center;gap:8px;font-size:13px}
+.btn-primario,.btn-secundario{border-radius:10px;padding:10px 16px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid transparent;font-family:inherit}
+.btn-primario{background:#14284B;color:#fff}
+.btn-primario:disabled{opacity:.6;cursor:not-allowed}
+.btn-secundario{background:transparent;border-color:rgba(15,23,42,.18);color:#14284B}

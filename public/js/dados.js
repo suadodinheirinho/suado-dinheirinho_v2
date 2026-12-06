@@ -74,6 +74,16 @@ export const resumoDiaDetalhe = (dia, bancoId = null) =>
 export const contasSaldos = () => chamar('app_contas_saldos');
 export const cartoesUso = () => chamar('app_cartoes_uso');
 
+export const cartoesListar = () => chamar('app_cartoes_listar');
+
+export const cartaoSalvar = (id, dados) =>
+  chamar('app_cartao_salvar', { p_id: id ? Number(id) : null, p_dados: dados });
+
+export const cartaoExcluir = (id) => chamar('app_cartao_excluir', { p_id: Number(id) });
+
+export const cartaoFaturas = (id, meses = 6) =>
+  chamar('app_cartao_faturas', { p_cartao_id: Number(id), p_meses: Number(meses) || 6 });
+
 export const transacoesListar = (inicio, fim, filtros = {}) =>
   chamar('web_listar_transacoes', {
     p_inicio: inicio,
