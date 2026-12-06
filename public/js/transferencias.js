@@ -26,7 +26,8 @@ import {
   cartaoFaturaLancamentos,
   cartaoFaturaPagamentos,
   cartaoFaturaPagarParcial,
-  cartaoFaturaDesfazerParcial
+  cartaoFaturaDesfazerParcial,
+  contasSaldos
 } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
@@ -165,6 +166,8 @@ const estado = {
   pagamentos: {},
   quitacoes: {},
   pagamentosFatura: {},
+  contas: [],
+  pagamentoBanco: '',
   faturaPagando: null,
   ocupado: null
 };
@@ -1737,6 +1740,12 @@ function pintarPagamento() {
     input.disabled = quitado;
   }
 
+  const banco = el.querySelector('[data-pagamento-banco]');
+  if (banco) {
+    banco.value = estado.pagamentoBanco || '';
+    banco.disabled = quitado;
+  }
+
   const confirmar = el.querySelector('[data-pagamento-confirmar]');
   if (confirmar) {
     confirmar.disabled = quitado;
@@ -1745,6 +1754,35 @@ function pintarPagamento() {
 
   const desfazer = el.querySelector('[data-pagamento-desfazer]');
   if (desfazer) desfazer.hidden = pago <= 0;
+}
+
+// Contas da casa para escolher de onde saiu o dinheiro do pagamento.
+async function carregarContasPagamento() {
+  if (estado.contas.length) return estado.contas;
+
+  try {
+    const dado = await contasSaldos();
+    estado.contas = lista(dado, ['contas', 'itens', 'dados'])
+      .map((c) => ({
+        id: String(pegar(c, ['id', 'conta_id', 'banco_id', 'uuid'], '') || ''),
+        nome: String(pegar(c, ['nome', 'conta', 'banco', 'name', 'descricao'], 'Conta') || 'Conta'),
+        logo: caminhoLogo(pegar(c, ['logo', 'logo_url', 'imagem'], '') || ''),
+        icone: String(pegar(c, ['icone', 'icone_nome', 'icon'], '') || ''),
+        cor: String(pegar(c, ['cor', 'color'], '') || '')
+      }))
+      .filter((c) => c.id);
+  } catch (e) {
+    estado.contas = [];
+  }
+
+  return estado.contas;
+}
+
+function opcoesContaPagamento() {
+  return ['<option value="">Selecione a conta</option>']
+    .concat(estado.contas.map((c) =>
+      '<option value="' + esc(c.id) + '">' + esc(c.nome) + '</option>'))
+    .join('');
 }
 
 function modalPagamento() {
@@ -1770,6 +1808,10 @@ function modalPagamento() {
       <div class="dia-modal__corpo">
         <div class="dia-kpis" data-pagamento-kpis></div>
         <form class="pagamento-form" data-pagamento-form>
+          <label class="campo">
+            <span class="campo__rotulo">Conta que pagou</span>
+            <select data-pagamento-banco required></select>
+          </label>
           <label class="campo">
             <span class="campo__rotulo">Valor do pagamento</span>
             <input type="number" step="0.01" min="0.01" inputmode="decimal"
@@ -1825,14 +1867,32 @@ function modalPagamento() {
     });
   }
 
+  el.addEventListener('change', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo || !alvo.matches('[data-pagamento-banco]')) return;
+    estado.pagamentoBanco = alvo.value || '';
+  });
+
   return el;
 }
 
-function abrirPagamentoFatura(t) {
+async function abrirPagamentoFatura(t) {
   if (!t || !t.fatura) return;
 
   estado.faturaPagando = t.id;
   const el = modalPagamento();
+
+  await carregarContasPagamento();
+
+  const banco = el.querySelector('[data-pagamento-banco]');
+  if (banco) {
+    banco.innerHTML = opcoesContaPagamento();
+    if (!estado.pagamentoBanco) {
+      estado.pagamentoBanco = estado.banco || (estado.contas[0] ? estado.contas[0].id : '');
+    }
+    banco.value = estado.pagamentoBanco;
+  }
+
   pintarPagamento();
 
   el.hidden = false;
@@ -1854,11 +1914,13 @@ async function pagarFaturaParcial() {
   if (!el || !t || !t.fatura || estado.ocupado) return;
 
   const input = el.querySelector('[data-pagamento-valor]');
+  const bancoSel = el.querySelector('[data-pagamento-banco]');
   const erro = el.querySelector('[data-pagamento-erro]');
   const confirmar = el.querySelector('[data-pagamento-confirmar]');
 
   const valor = Math.round(num(input && input.value) * 100) / 100;
   const restante = restanteFatura(t);
+  const bancoId = bancoSel && bancoSel.value ? String(bancoSel.value) : '';
 
   const falhar = (msg) => {
     if (erro) { erro.textContent = msg; erro.hidden = false; }
@@ -1866,6 +1928,7 @@ async function pagarFaturaParcial() {
 
   if (erro) erro.hidden = true;
 
+  if (!bancoId) { falhar('Selecione a conta que pagou a fatura.'); return; }
   if (!(valor > 0)) { falhar('Informe um valor maior que zero.'); return; }
   if (valor > restante + 0.001) {
     falhar('O valor é maior que o restante da fatura (' + brl(restante) + ').');
@@ -1877,7 +1940,9 @@ async function pagarFaturaParcial() {
 
   try {
     const dado = await cartaoFaturaPagarParcial(
-      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, valor);
+      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, valor, bancoId);
+
+    estado.pagamentoBanco = bancoId;
 
     aplicarPagamentoFatura(t, dado);
     estado.erro = null;

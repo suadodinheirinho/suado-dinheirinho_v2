@@ -105,12 +105,13 @@ export const cartaoFaturaPagamentos = (id, inicio, fim) =>
     p_fim: fim
   });
 
-export const cartaoFaturaPagarParcial = (id, inicio, fim, valor) =>
+export const cartaoFaturaPagarParcial = (id, inicio, fim, valor, bancoId = null) =>
   chamar('app_cartao_fatura_pagar_parcial', {
     p_cartao_id: Number(id),
     p_inicio: inicio,
     p_fim: fim,
-    p_valor: Number(valor)
+    p_valor: Number(valor),
+    p_banco_id: idOuNulo(bancoId)
   });
 
 export const cartaoFaturaDesfazerParcial = (id, inicio, fim) =>
