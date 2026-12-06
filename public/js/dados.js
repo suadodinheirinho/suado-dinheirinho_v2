@@ -98,6 +98,28 @@ export const cartaoFaturaPagar = (id, inicio, fim) =>
     p_fim: fim
   });
 
+export const cartaoFaturaPagamentos = (id, inicio, fim) =>
+  chamar('app_cartao_fatura_pagamentos', {
+    p_cartao_id: Number(id),
+    p_inicio: inicio,
+    p_fim: fim
+  });
+
+export const cartaoFaturaPagarParcial = (id, inicio, fim, valor) =>
+  chamar('app_cartao_fatura_pagar_parcial', {
+    p_cartao_id: Number(id),
+    p_inicio: inicio,
+    p_fim: fim,
+    p_valor: Number(valor)
+  });
+
+export const cartaoFaturaDesfazerParcial = (id, inicio, fim) =>
+  chamar('app_cartao_fatura_desfazer_parcial', {
+    p_cartao_id: Number(id),
+    p_inicio: inicio,
+    p_fim: fim
+  });
+
 export const transacoesListar = (inicio, fim, filtros = {}) =>
   chamar('web_listar_transacoes', {
     p_inicio: inicio,

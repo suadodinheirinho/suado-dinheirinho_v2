@@ -11,6 +11,9 @@
 // Cartões), e não dependem de cartao_id no retorno de web_listar_transacoes.
 // O rótulo e a data da fatura usam o vencimento real do cartão, e a fatura só
 // aparece no período em que vence — não no mês das compras.
+// O switch da fatura abre o modal de pagamento parcial: aceita valor livre,
+// acumula em web_cartao_fatura_pagamentos e só quita o ciclo quando a soma
+// alcança o total. O saldo desconta o que já foi pago.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -21,7 +24,9 @@ import {
   cartoesListar,
   cartaoFaturas,
   cartaoFaturaLancamentos,
-  cartaoFaturaPagar
+  cartaoFaturaPagamentos,
+  cartaoFaturaPagarParcial,
+  cartaoFaturaDesfazerParcial
 } from './dados.js';
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
@@ -155,6 +160,8 @@ const estado = {
   erroCodigo: null,
   pagamentos: {},
   quitacoes: {},
+  pagamentosFatura: {},
+  faturaPagando: null,
   ocupado: null
 };
 
@@ -587,7 +594,64 @@ function minhaPartePaga(t) {
   return parte > 0 && pago >= parte - 0.01;
 }
 
+/* ==== pagamento da fatura ==== */
+
+function pagoFatura(t) {
+  const info = estado.pagamentosFatura[String(t.id)];
+  if (info) return num(info.pago);
+  return num(t.fatura && t.fatura.pago);
+}
+
+function restanteFatura(t) {
+  const total = num(t.fatura && t.fatura.total);
+  return Math.max(0, total - pagoFatura(t));
+}
+
+function faturaQuitada(t) {
+  const info = estado.pagamentosFatura[String(t.id)];
+  if (info && typeof info.quitado === 'boolean') return info.quitado;
+  const total = num(t.fatura && t.fatura.total);
+  return total > 0 && pagoFatura(t) >= total - 0.01;
+}
+
+function aplicarPagamentoFatura(t, dado) {
+  const bruto = dado && typeof dado === 'object' ? dado : {};
+  const total = num(pegar(bruto, ['total'], 0)) || num(t.fatura && t.fatura.total);
+  const pago = num(pegar(bruto, ['pago'], 0));
+  const restante = num(pegar(bruto, ['restante'], Math.max(0, total - pago)));
+  const quitado = Boolean(pegar(bruto, ['quitado'], total > 0 && pago >= total - 0.01));
+
+  estado.pagamentosFatura[String(t.id)] = { total, pago, restante, quitado };
+
+  if (t.fatura) {
+    t.fatura.total = total;
+    t.fatura.pago = pago;
+  }
+
+  t.status = quitado ? 'realizado' : 'previsto';
+}
+
+async function carregarPagamentosFaturas(faturas) {
+  estado.pagamentosFatura = {};
+  if (!faturas.length) return;
+
+  await Promise.all(faturas.map(async (t) => {
+    try {
+      const dado = await cartaoFaturaPagamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+      aplicarPagamentoFatura(t, dado);
+    } catch (e) {
+      aplicarPagamentoFatura(t, {
+        total: t.fatura.total,
+        pago: t.fatura.pago,
+        restante: Math.max(0, num(t.fatura.total) - num(t.fatura.pago)),
+        quitado: num(t.fatura.total) > 0 && num(t.fatura.pago) >= num(t.fatura.total) - 0.01
+      });
+    }
+  }));
+}
+
 function marcadoDe(t) {
+  if (t.fatura) return faturaQuitada(t);
   if (t.responsaveis && t.responsaveis.length > 1) {
     const pago = minhaPartePaga(t);
     if (pago !== null) return pago;
@@ -596,7 +660,7 @@ function marcadoDe(t) {
 }
 
 function rotuloAlternar(t, marcado) {
-  if (t.fatura) return marcado ? 'Fatura paga' : 'Pagar a fatura';
+  if (t.fatura) return marcado ? 'Fatura quitada' : 'Pagar a fatura';
   if (t.responsaveis && t.responsaveis.length > 1) {
     return marcado ? 'Desfazer o pagamento da minha parte' : 'Pagar a minha parte';
   }
@@ -607,6 +671,20 @@ function rotuloAlternar(t, marcado) {
 // switch ligado + responsável único = Finalizado
 // switch ligado + vários responsáveis = Em aberto até todos quitarem
 function seloPagamento(t) {
+  if (t.fatura) {
+    const total = num(t.fatura.total);
+    const pago = pagoFatura(t);
+
+    if (total > 0 && pago >= total - 0.01) {
+      return '<span class="status-pagamento status-pagamento--pago">Finalizado</span>';
+    }
+    if (pago > 0) {
+      return '<span class="status-pagamento status-pagamento--parcial">Pago ' +
+        brl(pago) + ' de ' + brl(total) + '</span>';
+    }
+    return '<span class="status-pagamento status-pagamento--em_aberto">Em aberto</span>';
+  }
+
   const multi = t.responsaveis && t.responsaveis.length > 1;
   const marcado = marcadoDe(t);
 
@@ -680,6 +758,15 @@ function valorCelula(t) {
   const selo = seloPagamento(t);
   const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
 
+  if (t.fatura) {
+    const total = num(t.fatura.total);
+    const pago = pagoFatura(t);
+    const linha = pago > 0 && pago < total - 0.01
+      ? '<span class="lanc-parte">Pago ' + brl(pago) + ' de ' + brl(total) + '</span>'
+      : '';
+    return principal + linha + marca;
+  }
+
   const parte = minhaParteCelula(t);
   if (parte !== null) {
     return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>' + marca;
@@ -737,9 +824,11 @@ function cartaoHtml(t) {
       '</span>'
     : '<span class="lanc-cartao__tipo">' + esc(rotuloTipo(t.tipo)) + '</span>';
 
-  const rodape = parte !== null
-    ? 'Sua parte ' + brl(parte)
-    : (t.responsaveis.length > 1 ? t.responsaveis.length + ' responsáveis' : '');
+  const rodape = t.fatura
+    ? 'Pago ' + brl(pagoFatura(t)) + ' de ' + brl(num(t.fatura.total))
+    : parte !== null
+      ? 'Sua parte ' + brl(parte)
+      : (t.responsaveis.length > 1 ? t.responsaveis.length + ' responsáveis' : '');
 
   return `
     <tr class="lanc-card${ocupado ? ' lanc-linha--ocupada' : ''}">
@@ -925,6 +1014,8 @@ async function carregarFaturas() {
   });
 
   estado.faturas = saida;
+
+  await carregarPagamentosFaturas(saida);
 }
 
 /* ==== barra de filtros (nível da página) ==== */
@@ -1195,14 +1286,18 @@ function filtrarTabela() {
 }
 
 // Saldo da lista considerando apenas a parte do usuário logado.
-// Quando as compras de cartão não vêm na listagem, a fatura não entra no saldo
-// para não contar duas vezes o mesmo gasto.
+// Quando as compras de cartão não vêm na listagem, a fatura entra no saldo
+// apenas pelo que já foi efetivamente pago, para não contar duas vezes o
+// mesmo gasto nem esconder o dinheiro que já saiu da conta.
 function saldoDe(itens) {
   const marcado = temMarcacao(itens);
   const compraCartaoListada = estado.itens.some((t) => t.cartao_id);
 
   return itens.reduce((s, t) => {
-    if (t.tipo === 'fatura' && !compraCartaoListada) return s;
+    if (t.tipo === 'fatura') {
+      if (compraCartaoListada) return s;
+      return s - pagoFatura(t);
+    }
     const v = minhaParte(t, marcado);
     if (t.tipo === 'receita') return s + v;
     if (t.tipo === 'transferencia') return s;
@@ -1434,6 +1529,9 @@ function responsaveisDetalheHtml(t) {
 
 function detalheFaturaHtml(t) {
   const f = t.fatura;
+  const total = num(f.total);
+  const pago = pagoFatura(t);
+  const restante = Math.max(0, total - pago);
 
   const linhas = f.itens.map((i) => {
     const meta = [brDataCurta(i.data), i.categoria ? rotuloCategoria(i.categoria) : '']
@@ -1453,9 +1551,9 @@ function detalheFaturaHtml(t) {
 
   return `
     <div class="dia-kpis">
-      <div><span>Total da fatura</span><strong>${brl(t.valor)}</strong></div>
-      <div><span>Vencimento</span><strong>${esc(brDataCurta(f.vencimento) || '—')}</strong></div>
-      <div><span>Lançamentos</span><strong>${f.quantidade || f.itens.length}</strong></div>
+      <div><span>Total da fatura</span><strong>${brl(total)}</strong></div>
+      <div><span>Pago</span><strong>${brl(pago)}</strong></div>
+      <div><span>Restante</span><strong>${brl(restante)}</strong></div>
     </div>
 
     <div class="dia-secao">
@@ -1463,7 +1561,7 @@ function detalheFaturaHtml(t) {
         <span class="dia-secao__titulo">${esc(f.rotulo)}</span>
         <span class="dia-secao__meta">${esc(f.cartaoNome)}</span>
       </div>
-      <p class="transf-detalhe__meta">Ciclo ${esc(brDataCurta(f.inicio))} – ${esc(brDataCurta(f.fim))}</p>
+      <p class="transf-detalhe__meta">Ciclo ${esc(brDataCurta(f.inicio))} – ${esc(brDataCurta(f.fim))} · vence ${esc(brDataCurta(f.vencimento))}</p>
       ${f.itens.length
         ? '<ul class="dia-lista">' + linhas + '</ul>'
         : '<p class="dia-vazio">' + (f.quantidade > 0 ? 'Carregando os lançamentos…' : 'Nenhum lançamento nesta fatura.') + '</p>'}
@@ -1587,39 +1685,251 @@ async function abrirDetalhe(id) {
   if (corpo && !el.hidden) corpo.innerHTML = detalheHtml(t);
 }
 
-/* ==== controles ==== */
+/* ==== modal de pagamento da fatura ==== */
 
-async function alternarFatura(t) {
-  if (marcadoDe(t)) {
-    toast('Esta fatura já está paga.');
+function faturaEmPagamento() {
+  const id = estado.faturaPagando;
+  if (!id) return null;
+  return estado.linhas.find((i) => i.id === id) ||
+    estado.faturas.find((i) => i.id === id) || null;
+}
+
+function fecharPagamento() {
+  const el = document.getElementById('fatura-pagamento');
+  if (el) el.hidden = true;
+  estado.faturaPagando = null;
+
+  const detalhe = document.getElementById('transf-modal');
+  if (!detalhe || detalhe.hidden) document.body.classList.remove('sem-rolagem');
+}
+
+function pintarPagamento() {
+  const el = document.getElementById('fatura-pagamento');
+  const t = faturaEmPagamento();
+  if (!el || !t || !t.fatura) return;
+
+  const total = num(t.fatura.total);
+  const pago = pagoFatura(t);
+  const restante = Math.max(0, total - pago);
+  const quitado = total > 0 && pago >= total - 0.01;
+
+  const sub = el.querySelector('[data-pagamento-sub]');
+  if (sub) {
+    sub.textContent = t.fatura.rotulo + ' · ' + t.fatura.cartaoNome +
+      ' · vence ' + brDataCurta(t.fatura.vencimento);
+  }
+
+  const kpis = el.querySelector('[data-pagamento-kpis]');
+  if (kpis) {
+    kpis.innerHTML =
+      '<div><span>Total</span><strong>' + brl(total) + '</strong></div>' +
+      '<div><span>Pago</span><strong>' + brl(pago) + '</strong></div>' +
+      '<div><span>Restante</span><strong>' + brl(restante) + '</strong></div>';
+  }
+
+  const input = el.querySelector('[data-pagamento-valor]');
+  if (input) {
+    input.max = restante > 0 ? restante.toFixed(2) : '0';
+    input.disabled = quitado;
+  }
+
+  const confirmar = el.querySelector('[data-pagamento-confirmar]');
+  if (confirmar) {
+    confirmar.disabled = quitado;
+    confirmar.textContent = quitado ? 'Fatura quitada' : 'Pagar';
+  }
+
+  const desfazer = el.querySelector('[data-pagamento-desfazer]');
+  if (desfazer) desfazer.hidden = pago <= 0;
+}
+
+function modalPagamento() {
+  let el = document.getElementById('fatura-pagamento');
+  if (el) return el;
+
+  el = document.createElement('div');
+  el.id = 'fatura-pagamento';
+  el.className = 'dia-modal';
+  el.hidden = true;
+  el.innerHTML = `
+    <div class="dia-modal__fundo" data-fechar-pagamento></div>
+    <div class="dia-modal__painel dia-modal__painel--estreito" role="dialog" aria-modal="true" aria-labelledby="fatura-pagamento-titulo">
+      <header class="dia-modal__topo">
+        <div class="dia-modal__cabeca">
+          <p class="eyebrow" id="fatura-pagamento-titulo">Pagar fatura</p>
+          <p class="dia-modal__data" data-pagamento-sub></p>
+        </div>
+        <button class="btn-icone" type="button" data-fechar-pagamento aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dia-modal__corpo">
+        <div class="dia-kpis" data-pagamento-kpis></div>
+        <form class="pagamento-form" data-pagamento-form>
+          <label class="campo">
+            <span class="campo__rotulo">Valor do pagamento</span>
+            <input type="number" step="0.01" min="0.01" inputmode="decimal"
+              data-pagamento-valor autocomplete="off" required>
+          </label>
+          <div class="pagamento-atalhos">
+            <button class="btn-atalho" type="button" data-pagamento-atalho="metade">50%</button>
+            <button class="btn-atalho" type="button" data-pagamento-atalho="restante">Restante</button>
+          </div>
+          <p class="pagamento-erro" data-pagamento-erro hidden></p>
+          <div class="pagamento-acoes">
+            <button class="btn btn--fantasma" type="button" data-fechar-pagamento>Cancelar</button>
+            <button class="btn btn--primario" type="submit" data-pagamento-confirmar>Pagar</button>
+          </div>
+          <button class="btn-link" type="button" data-pagamento-desfazer hidden>Desfazer o último pagamento</button>
+        </form>
+      </div>
+    </div>`;
+
+  document.body.appendChild(el);
+
+  el.querySelectorAll('[data-fechar-pagamento]').forEach((b) => {
+    b.addEventListener('click', fecharPagamento);
+  });
+
+  el.addEventListener('click', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    const atalho = alvo.closest('[data-pagamento-atalho]');
+    if (atalho) {
+      const t = faturaEmPagamento();
+      const input = el.querySelector('[data-pagamento-valor]');
+      if (!t || !input || input.disabled) return;
+
+      const restante = restanteFatura(t);
+      const modo = atalho.dataset.pagamentoAtalho;
+      const valor = modo === 'metade' ? Math.round((restante / 2) * 100) / 100 : restante;
+      input.value = valor.toFixed(2);
+      return;
+    }
+
+    if (alvo.closest('[data-pagamento-desfazer]')) {
+      desfazerPagamentoFatura();
+    }
+  });
+
+  const form = el.querySelector('[data-pagamento-form]');
+  if (form) {
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      pagarFaturaParcial();
+    });
+  }
+
+  return el;
+}
+
+function abrirPagamentoFatura(t) {
+  if (!t || !t.fatura) return;
+
+  estado.faturaPagando = t.id;
+  const el = modalPagamento();
+  pintarPagamento();
+
+  el.hidden = false;
+  document.body.classList.add('sem-rolagem');
+
+  const input = el.querySelector('[data-pagamento-valor]');
+  const erro = el.querySelector('[data-pagamento-erro]');
+  if (erro) erro.hidden = true;
+
+  if (input && !input.disabled) {
+    input.value = restanteFatura(t).toFixed(2);
+    setTimeout(() => { try { input.focus(); input.select(); } catch (e) { /* foco opcional */ } }, 40);
+  }
+}
+
+async function pagarFaturaParcial() {
+  const el = document.getElementById('fatura-pagamento');
+  const t = faturaEmPagamento();
+  if (!el || !t || !t.fatura || estado.ocupado) return;
+
+  const input = el.querySelector('[data-pagamento-valor]');
+  const erro = el.querySelector('[data-pagamento-erro]');
+  const confirmar = el.querySelector('[data-pagamento-confirmar]');
+
+  const valor = Math.round(num(input && input.value) * 100) / 100;
+  const restante = restanteFatura(t);
+
+  const falhar = (msg) => {
+    if (erro) { erro.textContent = msg; erro.hidden = false; }
+  };
+
+  if (erro) erro.hidden = true;
+
+  if (!(valor > 0)) { falhar('Informe um valor maior que zero.'); return; }
+  if (valor > restante + 0.001) {
+    falhar('O valor é maior que o restante da fatura (' + brl(restante) + ').');
     return;
   }
 
-  const f = t.fatura;
-  if (!window.confirm('Marcar a ' + f.rotulo.toLowerCase() +
-    ' como paga? Os lançamentos do ciclo serão marcados como realizados.')) return;
-
   estado.ocupado = t.id;
-  pintarTabela();
+  if (confirmar) { confirmar.disabled = true; confirmar.textContent = 'Pagando…'; }
 
   try {
-    await cartaoFaturaPagar(f.cartaoId, f.inicio, f.fim);
-    await renderTransferencias(estado.ctx);
+    const dado = await cartaoFaturaPagarParcial(
+      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, valor);
+
+    aplicarPagamentoFatura(t, dado);
+    estado.erro = null;
+    estado.erroCodigo = null;
+
+    fecharPagamento();
+    pintarTabela();
+    toast('Pagamento de ' + brl(valor) + ' registrado.');
   } catch (e) {
-    estado.erro = e && e.message ? e.message : String(e);
-    estado.erroCodigo = ehRpcAusente(estado.erro) ? 'rpc-ausente' : 'generico';
+    falhar(e && e.message ? e.message : String(e));
   } finally {
     estado.ocupado = null;
-    pintarTabela();
+    if (confirmar) { confirmar.disabled = false; confirmar.textContent = 'Pagar'; }
+    pintarPagamento();
   }
 }
+
+async function desfazerPagamentoFatura() {
+  const el = document.getElementById('fatura-pagamento');
+  const t = faturaEmPagamento();
+  if (!el || !t || !t.fatura || estado.ocupado) return;
+
+  if (!window.confirm('Desfazer o último pagamento desta fatura?')) return;
+
+  const erro = el.querySelector('[data-pagamento-erro]');
+  if (erro) erro.hidden = true;
+
+  estado.ocupado = t.id;
+
+  try {
+    const dado = await cartaoFaturaDesfazerParcial(
+      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+
+    aplicarPagamentoFatura(t, dado);
+    estado.erro = null;
+    estado.erroCodigo = null;
+
+    fecharPagamento();
+    pintarTabela();
+    toast('Pagamento desfeito.');
+  } catch (e) {
+    if (erro) { erro.textContent = e && e.message ? e.message : String(e); erro.hidden = false; }
+  } finally {
+    estado.ocupado = null;
+    pintarPagamento();
+  }
+}
+
+/* ==== controles ==== */
 
 async function alternarStatus(id) {
   const t = acharItem(id);
   if (!t || estado.ocupado) return;
 
   if (t.fatura) {
-    await alternarFatura(t);
+    abrirPagamentoFatura(t);
     return;
   }
 
@@ -1778,6 +2088,8 @@ export async function renderTransferencias(ctx) {
   estado.erroCodigo = null;
   estado.linhas = [];
   estado.faturas = [];
+  estado.pagamentosFatura = {};
+  estado.faturaPagando = null;
 
   slot.innerHTML = shellHtml();
   ligarTabela(slot);
@@ -1832,6 +2144,7 @@ export async function renderTransferencias(ctx) {
     estado.linhas = [];
     estado.pagamentos = {};
     estado.quitacoes = {};
+    estado.pagamentosFatura = {};
     estado.erro = msg;
     estado.erroCodigo = ehRpcAusente(msg) ? 'rpc-ausente' : 'generico';
   }
