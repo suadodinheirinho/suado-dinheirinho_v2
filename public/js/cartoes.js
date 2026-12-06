@@ -166,16 +166,10 @@ function seloFatura(c) {
 }
 
 function seloFaturaItem(f) {
-  if (f.total <= 0) {
-    return '<span class="status-pagamento status-pagamento--em_aberto">Sem fatura</span>';
-  }
-  if (f.pago >= f.total - 0.01) {
-    return '<span class="status-pagamento status-pagamento--pago">Paga</span>';
-  }
-  if (f.pago > 0) {
-    return '<span class="status-pagamento status-pagamento--parcial">Parcial</span>';
-  }
-  return '<span class="status-pagamento status-pagamento--em_aberto">Em aberto</span>';
+  if (!f || f.total <= 0) return 'Sem fatura';
+  if (f.pago >= f.total - 0.01) return 'Paga';
+  if (f.pago > 0) return 'Parcial';
+  return 'Em aberto';
 }
 
 /* ==== cartão visual ==== */

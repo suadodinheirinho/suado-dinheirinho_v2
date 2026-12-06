@@ -3110,3 +3110,10 @@ span#user-avatar{
 .fatura-lanc__total strong{
   font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;
 }
+
+/* selo nunca quebra nem encolhe */
+.pill{white-space:nowrap;flex:0 0 auto}
+
+/* cabeçalho do item de fatura alinhado ao centro */
+.fatura-item__topo{align-items:center}
+.fatura-item__mes{white-space:normal}
