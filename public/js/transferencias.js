@@ -7,8 +7,9 @@
 // O selo do valor segue a regra: switch ligado + responsável único = Finalizado;
 // switch ligado + vários responsáveis = Em aberto até todos quitarem.
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
-// Compras de cartão são agrupadas em uma linha por fatura ("Fatura Dezembro 2026 (Cartão A)").
-// A coluna Data da fatura mostra o vencimento real do cartão, não o fim do ciclo.
+// Compras de cartão são agrupadas em uma linha por fatura ("Fatura Janeiro 2027 (Cartão A)").
+// O rótulo e a data da fatura usam o vencimento real do cartão, e a fatura só
+// aparece no período em que vence — não no mês das compras.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -107,6 +108,13 @@ function iso(d) {
     String(d.getDate()).padStart(2, '0');
 }
 
+function somarDias(chave, dias) {
+  const d = parseISO(chave);
+  if (isNaN(d.getTime())) return String(chave || '');
+  d.setDate(d.getDate() + dias);
+  return iso(d);
+}
+
 function brDataCurta(chave) {
   const d = parseISO(chave);
   if (isNaN(d.getTime())) return String(chave || '');
@@ -124,9 +132,14 @@ function dataLonga(chave) {
 
 const POR_PAGINA = 10;
 
+// Janela extra de busca para capturar ciclos de cartão que fecham antes do
+// período mas vencem dentro dele.
+const JANELA_CARTAO = 120;
+
 const estado = {
   ctx: null,
   itens: [],
+  cartaoItens: [],
   linhas: [],
   ciclos: new Map(),
   cartoes: new Map(),
@@ -140,7 +153,7 @@ const estado = {
   ordem: 'data-desc',
   pagina: 1,
   porPagina: POR_PAGINA,
-  limite: 2000,
+  limite: 3000,
   carregando: false,
   erro: null,
   erroCodigo: null,
@@ -885,10 +898,10 @@ function vencimentoDe(ciclo, cartao) {
   return iso(new Date(ano, mes, d));
 }
 
-// O rótulo usa o mês do ciclo (mês das compras), não o mês do vencimento.
-function rotuloFatura(ciclo) {
-  const base = String((ciclo && (ciclo.fim || ciclo.vencimento)) || '').slice(0, 10);
-  const p = base.split('-');
+// O rótulo segue o mês do vencimento: compras de novembro com vencimento em
+// janeiro aparecem como "Fatura Janeiro 2027".
+function rotuloFatura(venc) {
+  const p = String(venc || '').slice(0, 10).split('-');
   if (p.length < 3) return 'Fatura do ciclo';
   const nome = MESES[Number(p[1]) - 1] || '';
   return 'Fatura ' + capitalizar(nome) + ' ' + p[0];
@@ -915,7 +928,7 @@ function agruparFaturas(itens) {
       grupo = {
         id: 'fatura:' + chave,
         data: venc,
-        descricao: rotuloFatura(ciclo) + ' (' + nome + ')',
+        descricao: rotuloFatura(venc) + ' (' + nome + ')',
         tipo: 'fatura',
         status: 'realizado',
         valor: 0,
@@ -933,7 +946,7 @@ function agruparFaturas(itens) {
           inicio: ciclo.inicio,
           fim: ciclo.fim,
           vencimento: venc,
-          rotulo: rotuloFatura(ciclo),
+          rotulo: rotuloFatura(venc),
           itens: []
         }
       };
@@ -1145,10 +1158,10 @@ function shellHtml() {
 
 /* ==== filtros ==== */
 
-function filtrar() {
+function filtrarLista(itens) {
   const termo = estado.busca.trim().toLowerCase();
 
-  const saida = estado.itens.filter((t) => {
+  const saida = itens.filter((t) => {
     if (estado.tipo && t.tipo !== estado.tipo) {
       const viraFatura = estado.tipo === 'fatura' && Boolean(t.cartao_id);
       if (!viraFatura) return false;
@@ -1179,6 +1192,10 @@ function filtrar() {
   return ordenar(saida);
 }
 
+function filtrar() {
+  return filtrarLista(estado.itens);
+}
+
 function ordenar(saida) {
   if (estado.ordem === 'data-asc') saida.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
   else if (estado.ordem === 'valor-desc') saida.sort((a, b) => b.valor - a.valor);
@@ -1188,12 +1205,43 @@ function ordenar(saida) {
   return saida;
 }
 
-// Lista exibida na tabela: compras de cartão viram uma linha por fatura.
+function dentroPeriodo(data) {
+  const d = String(data || '').slice(0, 10);
+  if (!d) return false;
+
+  const ini = estado.ctx && estado.ctx.inicio ? String(estado.ctx.inicio).slice(0, 10) : '';
+  const fim = estado.ctx && estado.ctx.fim ? String(estado.ctx.fim).slice(0, 10) : '';
+
+  if (ini && d < ini) return false;
+  if (fim && d > fim) return false;
+  return true;
+}
+
+// Lista exibida na tabela: compras de cartão viram uma linha por fatura, e a
+// fatura só entra no período em que vence.
 function filtrarTabela() {
-  const brutos = filtrar();
   const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
 
-  let linhas = agrupar ? agruparFaturas(brutos) : brutos;
+  if (!agrupar) {
+    let linhas = filtrarLista(estado.itens);
+    if (estado.tipo) linhas = linhas.filter((t) => t.tipo === estado.tipo);
+    estado.linhas = ordenar(linhas);
+    return estado.linhas;
+  }
+
+  const comuns = estado.tipo === 'fatura'
+    ? []
+    : filtrarLista(estado.itens.filter((t) => !t.cartao_id));
+
+  let faturas = [];
+  if (estado.tipo !== 'transferencia') {
+    const cartoes = filtrarLista(estado.itens.filter((t) => t.cartao_id))
+      .concat(filtrarLista(estado.cartaoItens));
+
+    faturas = agruparFaturas(cartoes).filter((f) => dentroPeriodo(f.data));
+  }
+
+  let linhas = comuns.concat(faturas);
   if (estado.tipo) linhas = linhas.filter((t) => t.tipo === estado.tipo);
 
   estado.linhas = ordenar(linhas);
@@ -1757,6 +1805,7 @@ export async function renderTransferencias(ctx) {
   estado.erro = null;
   estado.erroCodigo = null;
   estado.linhas = [];
+  estado.cartaoItens = [];
 
   slot.innerHTML = shellHtml();
   ligarTabela(slot);
@@ -1765,8 +1814,10 @@ export async function renderTransferencias(ctx) {
   pintarTabela();
 
   try {
+    const inicioBusca = somarDias(ctx.inicio, -JANELA_CARTAO);
+
     const [dado, pessoas, eu] = await Promise.all([
-      transacoesListar(ctx.inicio, ctx.fim, {
+      transacoesListar(inicioBusca, ctx.fim, {
         banco: ctx.bancoId,
         limit: estado.limite,
         offset: 0
@@ -1777,17 +1828,23 @@ export async function renderTransferencias(ctx) {
 
     if (estado.ctx !== ctx) return;
 
-    estado.itens = normalizar(dado);
+    const todos = normalizar(dado);
 
-    const ids = estado.itens.map((t) => t.id).filter(Boolean);
+    const ids = todos.map((t) => t.id).filter(Boolean);
     const divisoes = await divisoesListar(ids).catch(() => null);
 
     if (estado.ctx !== ctx) return;
 
-    aplicarDivisoes(estado.itens, divisoes);
-    resolverResponsaveis(estado.itens, mapaPessoas(pessoas), eu);
+    aplicarDivisoes(todos, divisoes);
+    resolverResponsaveis(todos, mapaPessoas(pessoas), eu);
 
-    await carregarCiclos(estado.itens);
+    const ini = String(ctx.inicio).slice(0, 10);
+    const fim = String(ctx.fim).slice(0, 10);
+
+    estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
+    estado.cartaoItens = todos.filter((t) => t.cartao_id && t.data < ini);
+
+    await carregarCiclos(todos);
     if (estado.ctx !== ctx) return;
 
     await carregarPagamentos(estado.itens);
@@ -1800,6 +1857,7 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
     const msg = e && e.message ? e.message : String(e);
     estado.itens = [];
+    estado.cartaoItens = [];
     estado.linhas = [];
     estado.pagamentos = {};
     estado.quitacoes = {};
