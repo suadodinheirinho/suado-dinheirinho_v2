@@ -8,6 +8,7 @@
 // switch ligado + vários responsáveis = Em aberto até todos quitarem.
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 // Compras de cartão são agrupadas em uma linha por fatura ("Fatura Dezembro 2026 (Cartão A)").
+// A coluna Data da fatura mostra o vencimento real do cartão, não o fim do ciclo.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -857,16 +858,40 @@ function cicloDe(t) {
   return {
     inicio: iso(new Date(ano, mes, 1)),
     fim: iso(new Date(ano, mes + 1, 0)),
-    vencimento: iso(new Date(ano, mes + 1, 0))
+    vencimento: ''
   };
 }
 
+// Vencimento real da fatura: aceita o valor da RPC só quando ele não é apenas
+// o fim do ciclo; caso contrário aplica o dia de vencimento do cartão no mês
+// seguinte ao fechamento.
+function vencimentoDe(ciclo, cartao) {
+  const bruto = String((ciclo && ciclo.vencimento) || '').slice(0, 10);
+  const fim = String((ciclo && ciclo.fim) || '').slice(0, 10);
+  const dia = cartao ? num(cartao.diaVencimento) : 0;
+
+  if (bruto && bruto !== fim) return bruto;
+  if (!dia || !fim) return bruto || fim;
+
+  const p = fim.split('-');
+  if (p.length < 3) return bruto || fim;
+
+  const ano = Number(p[0]);
+  const mes = Number(p[1]);
+  if (!Number.isFinite(ano) || !Number.isFinite(mes)) return bruto || fim;
+
+  const ultimo = new Date(ano, mes + 1, 0).getDate();
+  const d = Math.min(Math.max(Math.trunc(dia), 1), ultimo);
+  return iso(new Date(ano, mes, d));
+}
+
+// O rótulo usa o mês do ciclo (mês das compras), não o mês do vencimento.
 function rotuloFatura(ciclo) {
-  const base = String((ciclo && (ciclo.vencimento || ciclo.fim)) || '').slice(0, 10);
+  const base = String((ciclo && (ciclo.fim || ciclo.vencimento)) || '').slice(0, 10);
   const p = base.split('-');
   if (p.length < 3) return 'Fatura do ciclo';
   const nome = MESES[Number(p[1]) - 1] || '';
-  return 'Fatura ' + capitalizar(nome) + ' de ' + p[0];
+  return 'Fatura ' + capitalizar(nome) + ' ' + p[0];
 }
 
 function agruparFaturas(itens) {
@@ -885,10 +910,11 @@ function agruparFaturas(itens) {
     if (!grupo) {
       const cartao = estado.cartoes.get(String(t.cartao_id)) || null;
       const nome = (cartao && cartao.nome) || t.cartao_nome || 'Cartão';
+      const venc = vencimentoDe(ciclo, cartao);
 
       grupo = {
         id: 'fatura:' + chave,
-        data: ciclo.vencimento || ciclo.fim,
+        data: venc,
         descricao: rotuloFatura(ciclo) + ' (' + nome + ')',
         tipo: 'fatura',
         status: 'realizado',
@@ -906,7 +932,7 @@ function agruparFaturas(itens) {
           cartaoNome: nome,
           inicio: ciclo.inicio,
           fim: ciclo.fim,
-          vencimento: ciclo.vencimento || ciclo.fim,
+          vencimento: venc,
           rotulo: rotuloFatura(ciclo),
           itens: []
         }
