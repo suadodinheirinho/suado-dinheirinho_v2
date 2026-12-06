@@ -1821,16 +1821,14 @@ export async function renderTransferencias(ctx) {
   try {
     const inicioBusca = somarDias(ctx.inicio, -JANELA_CARTAO);
 
-    const [dado, dadoCartao, pessoas, eu] = await Promise.all([
-      transacoesListar(ctx.inicio, ctx.fim, {
-        banco: ctx.bancoId,
+    // Uma única chamada, sem filtro de banco: compra de cartão não tem banco_id
+    // e o filtro de conta zerava a janela das faturas. O filtro de conta é
+    // aplicado depois, no cliente, por filtrarLista.
+    const [dado, pessoas, eu] = await Promise.all([
+      transacoesListar(inicioBusca, ctx.fim, {
         limit: estado.limite,
         offset: 0
       }),
-      transacoesListar(inicioBusca, ctx.fim, {
-        limit: estado.limiteCartao,
-        offset: 0
-      }).catch(() => null),
       pessoasListar().catch(() => null),
       usuarioAtual().catch(() => null)
     ]);
@@ -1838,47 +1836,22 @@ export async function renderTransferencias(ctx) {
     if (estado.ctx !== ctx) return;
 
     const todos = normalizar(dado);
-    const cartaoTodos = dadoCartao
-      ? normalizar(dadoCartao).filter((t) => t.cartao_id)
-      : [];
 
-    const ids = [];
-    const vistos = new Set();
-    todos.concat(cartaoTodos).forEach((t) => {
-      if (!t.id || vistos.has(t.id)) return;
-      vistos.add(t.id);
-      ids.push(t.id);
-    });
-
+    const ids = todos.map((t) => t.id).filter(Boolean);
     const divisoes = await divisoesListar(ids).catch(() => null);
 
     if (estado.ctx !== ctx) return;
 
     aplicarDivisoes(todos, divisoes);
-    aplicarDivisoes(cartaoTodos, divisoes);
-
-    const mapa = mapaPessoas(pessoas);
-    resolverResponsaveis(todos, mapa, eu);
-    resolverResponsaveis(cartaoTodos, mapa, eu);
+    resolverResponsaveis(todos, mapaPessoas(pessoas), eu);
 
     const ini = String(ctx.inicio).slice(0, 10);
     const fim = String(ctx.fim).slice(0, 10);
 
     estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
+    estado.cartaoItens = todos.filter((t) => t.cartao_id);
 
-    const unicos = [];
-    const jaTem = new Set();
-    cartaoTodos.forEach((t) => {
-      if (!t.id || jaTem.has(t.id)) return;
-      jaTem.add(t.id);
-      unicos.push(t);
-    });
-
-    estado.cartaoItens = unicos.length
-      ? unicos
-      : estado.itens.filter((t) => t.cartao_id);
-
-    await carregarCiclos(todos.concat(cartaoTodos));
+    await carregarCiclos(todos);
     if (estado.ctx !== ctx) return;
 
     await carregarPagamentos(estado.itens);
