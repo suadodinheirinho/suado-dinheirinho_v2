@@ -951,7 +951,9 @@ function coletar() {
     forma_pagamento: formaPagamento,
     status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto'),
     parcelas_total: parcelas,
-    valor_modo: modo
+    // valor já é o total efetivo (parcela × parcelas quando modo = 'parcela'),
+    // então a RPC não deve multiplicar de novo.
+    valor_modo: 'total'
   };
 
   if (cartao) dados.cartao_id = Number(cartao.id);
