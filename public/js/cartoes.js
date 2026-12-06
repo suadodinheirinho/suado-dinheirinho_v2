@@ -159,16 +159,10 @@ function normalizarLancamento(t) {
 /* ==== selos ==== */
 
 function seloFatura(c) {
-  if (c.faturaTotal <= 0) {
-    return '<span class="status-pagamento status-pagamento--em_aberto">Sem fatura</span>';
-  }
-  if (c.faturaPaga >= c.faturaTotal - 0.01) {
-    return '<span class="status-pagamento status-pagamento--pago">Paga</span>';
-  }
-  if (c.faturaPaga > 0) {
-    return '<span class="status-pagamento status-pagamento--parcial">Parcial</span>';
-  }
-  return '<span class="status-pagamento status-pagamento--em_aberto">Em aberto</span>';
+  if (!c || c.faturaTotal <= 0) return 'Sem fatura';
+  if (c.faturaPaga >= c.faturaTotal - 0.01) return 'Paga';
+  if (c.faturaPaga > 0) return 'Parcial';
+  return 'Em aberto';
 }
 
 function seloFaturaItem(f) {
