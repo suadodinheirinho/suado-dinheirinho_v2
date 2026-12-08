@@ -3282,3 +3282,6 @@ span#user-avatar{
 .btn-instalar[hidden] {
   display: none;
 }
+
+/* três ações na coluna de ações */
+.lanc-tabela .col-acoes { width: 104px; }

@@ -856,6 +856,38 @@ function valorCartao(t) {
   }
 }
 
+/* ==== ações da linha ==== */
+
+const ICONE_ACAO = {
+  ver: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  editar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  excluir: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
+};
+
+function acoesHtml(t) {
+  const id = esc(t && t.id ? t.id : '');
+  const ocupado = Boolean(t) && estado.ocupado === t.id;
+  const trava = ocupado ? ' disabled' : '';
+
+  const ver = '<button class="btn-acao" type="button" data-acao="ver" data-id="' + id +
+    '" title="Ver detalhe" aria-label="Ver detalhe"' + trava + '>' +
+    ICONE_ACAO.ver + '</button>';
+
+  if (t && t.fatura) {
+    return '<span class="lanc-acoes">' + ver + '</span>';
+  }
+
+  const editar = '<button class="btn-acao" type="button" data-acao="editar" data-id="' + id +
+    '" title="Editar" aria-label="Editar"' + trava + '>' +
+    ICONE_ACAO.editar + '</button>';
+
+  const excluir = '<button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="' + id +
+    '" title="Excluir" aria-label="Excluir"' + trava + '>' +
+    ICONE_ACAO.excluir + '</button>';
+
+  return '<span class="lanc-acoes">' + ver + editar + excluir + '</span>';
+}
+
 function cartaoHtml(t) {
   const marcado = marcadoDe(t);
   const ocupado = estado.ocupado === t.id;
@@ -1539,7 +1571,15 @@ function pintarTabelaInterno() {
   const pagina = itens.slice(inicio, inicio + estado.porPagina);
 
   const desenhar = modoCartoes() ? cartaoHtml : linhaHtml;
-  corpo.innerHTML = pagina.map(desenhar).join('');
+
+  corpo.innerHTML = pagina.map((t) => {
+    try {
+      return desenhar(t);
+    } catch (e) {
+      console.error('[transferencias] linha', e, t);
+      return '<tr><td colspan="7" class="lanc-vazio">Não foi possível exibir este lançamento.</td></tr>';
+    }
+  }).join('');
 
   const saldo = saldoDe(itens);
 
