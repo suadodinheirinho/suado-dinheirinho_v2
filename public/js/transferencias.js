@@ -1600,6 +1600,125 @@ function pintarTabela() {
   notificar();
 }
 
+/* ==== rateio da fatura ==== */
+
+function marcarEuRateio(linhas, eu) {
+  if (!eu) return;
+
+  const meuId = String(eu.id || '');
+  const meuEmail = String(eu.email || '').toLowerCase();
+  const meuNome = normalizarNome(eu.nome);
+
+  linhas.forEach((d) => {
+    if (meuId && d.id === meuId) { d.eu = true; return; }
+    if (meuEmail && d.id && d.id.toLowerCase() === meuEmail) { d.eu = true; return; }
+    if (meuNome && d.nome && normalizarNome(d.nome) === meuNome) d.eu = true;
+  });
+}
+
+// Soma o rateio de todos os lançamentos do ciclo por responsável.
+async function carregarRateioFatura(t) {
+  if (!t || !t.fatura) return;
+
+  const f = t.fatura;
+  f.rateio = [];
+
+  const ids = (f.itens || []).map((i) => i.id).filter(Boolean);
+  if (!ids.length) return;
+
+  let divisoes = null;
+  let pessoas = null;
+  let eu = null;
+
+  try {
+    const r = await Promise.all([
+      divisoesListar(ids).catch(() => null),
+      pessoasListar().catch(() => null),
+      usuarioAtual().catch(() => null)
+    ]);
+    divisoes = r[0];
+    pessoas = r[1];
+    eu = r[2];
+  } catch (e) {
+    return;
+  }
+
+  const mapaPessoas = new Map();
+
+  lista(pessoas, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((p) => {
+      const id = String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || '');
+      if (!id) return;
+      mapaPessoas.set(id, {
+        nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido', 'email'], '') || ''),
+        avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem', 'url_foto'], '') || '')
+      });
+    });
+
+  const mapa = new Map();
+
+  lista(divisoes, ['divisoes', 'responsaveis', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((d) => {
+      const id = String(pegar(d, ['usuario_id', 'id', 'membro_id', 'user_id', 'pessoa_id'], '') || '');
+      const nome = String(pegar(d, [
+        'nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido',
+        'usuario_nome', 'responsavel_nome', 'email'
+      ], '') || '');
+      const valor = num(pegar(d, ['valor_responsavel', 'valor', 'valor_divisao', 'parte', 'share'], 0));
+
+      if (!id && !nome) return;
+
+      const chave = id || ('nome:' + normalizarNome(nome));
+      if (!mapa.has(chave)) mapa.set(chave, { id, nome, avatar: '', valor: 0, eu: false });
+
+      const reg = mapa.get(chave);
+      reg.valor += valor;
+      if (!reg.nome && nome) reg.nome = nome;
+    });
+
+  const linhas = Array.from(mapa.values());
+
+  linhas.forEach((d) => {
+    const daBase = d.id ? mapaPessoas.get(d.id) : null;
+    if (!daBase) return;
+    if (!d.nome && daBase.nome) d.nome = daBase.nome;
+    if (!d.avatar && daBase.avatar) d.avatar = daBase.avatar;
+  });
+
+  marcarEuRateio(linhas, eu);
+
+  f.rateio = linhas
+    .filter((d) => d.valor > 0)
+    .sort((a, b) => b.valor - a.valor);
+}
+
+function rateioFaturaHtml(t) {
+  const f = t.fatura;
+  const linhas = f && Array.isArray(f.rateio) ? f.rateio : [];
+  if (linhas.length < 2) return '';
+
+  const itens = linhas.map((d) => {
+    const nome = d.nome || 'Responsável';
+    const rotulo = d.eu ? nome + ' (você)' : nome;
+
+    return '<div class="conta-linha resp-linha">' +
+      avatarPessoaHtml(d) +
+      '<span class="conta-nome">' + esc(rotulo) + '</span>' +
+      '<span class="resp-linha__valor">' + brl(d.valor) + '</span>' +
+      '</div>';
+  }).join('');
+
+  return `
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Responsáveis</span>
+        <span class="dia-secao__meta">${linhas.length}</span>
+      </div>
+      ${itens}
+    </div>`;
+}
+
+
 /* ==== detalhe ==== */
 
 function responsaveisDetalheHtml(t) {
@@ -1665,7 +1784,7 @@ function detalheFaturaHtml(t) {
         : '<p class="dia-vazio">' + (f.quantidade > 0 ? 'Carregando os lançamentos…' : 'Nenhum lançamento nesta fatura.') + '</p>'}
     </div>
 
-    ${responsaveisDetalheHtml(t)}`;
+    ${rateioFaturaHtml(t) || responsaveisDetalheHtml(t)}`;
 }
 
 function detalheHtml(t) {
@@ -1763,22 +1882,26 @@ async function abrirDetalhe(id) {
   el.hidden = false;
   document.body.classList.add('sem-rolagem');
 
-  if (!t.fatura || t.fatura.itens.length || !(t.fatura.quantidade > 0)) return;
+  if (!t.fatura) return;
 
-  try {
-    const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
-    t.fatura.itens = lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
-      .map((i) => ({
-        id: String(pegar(i, ['id', 'transacao_id'], '') || ''),
-        data: String(pegar(i, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
-        descricao: String(pegar(i, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
-        categoria: String(pegar(i, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
-        valor: num(pegar(i, ['valor', 'valor_total', 'total'], 0)),
-        status: String(pegar(i, ['status', 'situacao'], '') || '')
-      }));
-  } catch (e) {
-    /* mantém o resumo da fatura */
+  if (!t.fatura.itens.length && t.fatura.quantidade > 0) {
+    try {
+      const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+      t.fatura.itens = lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
+        .map((i) => ({
+          id: String(pegar(i, ['id', 'transacao_id'], '') || ''),
+          data: String(pegar(i, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
+          descricao: String(pegar(i, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
+          categoria: String(pegar(i, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
+          valor: num(pegar(i, ['valor', 'valor_total', 'total'], 0)),
+          status: String(pegar(i, ['status', 'situacao'], '') || '')
+        }));
+    } catch (e) {
+      /* mantém o resumo da fatura */
+    }
   }
+
+  await carregarRateioFatura(t);
 
   if (corpo && !el.hidden) corpo.innerHTML = detalheHtml(t);
 }
