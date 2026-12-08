@@ -789,59 +789,71 @@ async function carregarPagamentos(itens) {
 }
 
 function valorCelula(t) {
-  const minha = Math.abs(num(t.valor));
-  const total = Math.abs(num(t.valorTotal)) || minha;
-  const multi = Boolean(t.responsaveis && t.responsaveis.length > 1);
-  const v = multi ? total : minha;
+  try {
+    const minha = Math.abs(num(t.valor));
+    const total = Math.abs(num(t.valorTotal)) || minha;
+    const responsaveis = Array.isArray(t.responsaveis) ? t.responsaveis : [];
+    const multi = responsaveis.length > 1;
+    const v = multi ? total : minha;
 
-  const classe = t.tipo === 'receita'
-    ? 'lanc-valor--pos'
-    : t.tipo === 'transferencia'
-      ? 'lanc-valor--neutro'
-      : 'lanc-valor--neg';
-  const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
+    const classe = t.tipo === 'receita'
+      ? 'lanc-valor--pos'
+      : t.tipo === 'transferencia'
+        ? 'lanc-valor--neutro'
+        : 'lanc-valor--neg';
+    const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
 
-  const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
+    const principal = '<span class="lanc-valor ' + classe + '">' + sinal + brl(v) + '</span>';
 
-  const selo = seloPagamento(t);
-  const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
+    const selo = seloPagamento(t);
+    const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
 
-  if (t.fatura) {
-    const totalFatura = num(t.fatura.total);
-    const pago = pagoFatura(t);
-    const linha = pago > 0 && pago < totalFatura - 0.01
-      ? '<span class="lanc-parte">Pago ' + brl(pago) + ' de ' + brl(totalFatura) + '</span>'
-      : '';
-    return principal + linha + marca;
+    if (t.fatura && typeof t.fatura === 'object') {
+      const totalFatura = num(t.fatura.total);
+      const pago = num(pagoFatura(t));
+      const linha = pago > 0 && totalFatura > 0 && pago < totalFatura - 0.01
+        ? '<span class="lanc-parte">Pago ' + brl(pago) + ' de ' + brl(totalFatura) + '</span>'
+        : '';
+      return principal + linha + marca;
+    }
+
+    const parte = minhaParteCelula(t);
+    if (parte !== null && parte !== undefined && Number.isFinite(Number(parte))) {
+      return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>' + marca;
+    }
+
+    if (responsaveis.length > 1) {
+      return principal + '<span class="lanc-parte">' + responsaveis.length + ' responsáveis</span>' + marca;
+    }
+
+    return principal + marca;
+  } catch (e) {
+    console.error('[transferencias] valorCelula', e, t);
+    return '<span class="lanc-valor">' + brl(num(t && t.valor)) + '</span>';
   }
-
-  const parte = minhaParteCelula(t);
-  if (parte !== null) {
-    return principal + '<span class="lanc-parte">Sua parte ' + brl(parte) + '</span>' + marca;
-  }
-
-  if (t.responsaveis.length > 1) {
-    return principal + '<span class="lanc-parte">' + t.responsaveis.length + ' responsáveis</span>' + marca;
-  }
-
-  return principal + marca;
 }
 
 function valorCartao(t) {
-  const minha = Math.abs(num(t.valor));
-  const total = Math.abs(num(t.valorTotal)) || minha;
-  const multi = Boolean(t.responsaveis && t.responsaveis.length > 1);
-  const v = multi ? total : minha;
+  try {
+    const minha = Math.abs(num(t.valor));
+    const total = Math.abs(num(t.valorTotal)) || minha;
+    const responsaveis = Array.isArray(t.responsaveis) ? t.responsaveis : [];
+    const multi = responsaveis.length > 1;
+    const v = multi ? total : minha;
 
-  const classe = t.tipo === 'receita'
-    ? 'lanc-valor--pos'
-    : t.tipo === 'transferencia'
-      ? 'lanc-valor--neutro'
-      : 'lanc-valor--neg';
-  const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
+    const classe = t.tipo === 'receita'
+      ? 'lanc-valor--pos'
+      : t.tipo === 'transferencia'
+        ? 'lanc-valor--neutro'
+        : 'lanc-valor--neg';
+    const sinal = t.tipo === 'receita' ? '+ ' : t.tipo === 'transferencia' ? '' : '- ';
 
-  return '<span class="lanc-cartao__valor lanc-valor ' + classe + '">' +
-    sinal + brl(v) + '</span>';
+    return '<span class="lanc-cartao__valor lanc-valor ' + classe + '">' +
+      sinal + brl(v) + '</span>';
+  } catch (e) {
+    console.error('[transferencias] valorCartao', e, t);
+    return '<span class="lanc-cartao__valor lanc-valor">' + brl(num(t && t.valor)) + '</span>';
+  }
 }
 
 function cartaoHtml(t) {

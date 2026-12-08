@@ -10,6 +10,12 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="./css/web.css">
   <link rel="stylesheet" href="./css/mobile.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b2545">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Suado">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
 </head>
 <body>
 
@@ -71,6 +77,11 @@
           </span>
 
           <span id="user-nome" class="sr-only"></span>
+
+          <button type="button" class="btn-instalar" id="btn-instalar-app" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>
+            <span>Instalar</span>
+          </button>
 
           <button id="btn-sair" class="btn-sair" type="button">Sair</button>
         </div>
@@ -273,6 +284,41 @@
           console.error(e);
         }
       })();
+    })();
+  </script>
+  <script>
+    (function () {
+      var botao = document.getElementById('btn-instalar-app');
+      var prompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (ev) {
+        ev.preventDefault();
+        prompt = ev;
+        if (botao) botao.hidden = false;
+      });
+
+      if (botao) {
+        botao.addEventListener('click', function () {
+          if (prompt) {
+            prompt.prompt();
+            prompt.userChoice.then(function () { prompt = null; botao.hidden = true; });
+            return;
+          }
+          alert('No iPhone: toque em Compartilhar e depois em "Adicionar à Tela de Início".');
+        });
+      }
+
+      window.addEventListener('appinstalled', function () {
+        if (botao) botao.hidden = true;
+      });
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function (e) {
+            console.warn('[pwa] service worker não registrado', e);
+          });
+        });
+      }
     })();
   </script>
 </body>

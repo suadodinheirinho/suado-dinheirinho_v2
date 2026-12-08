@@ -3246,3 +3246,39 @@ span#user-avatar{
   color: var(--texto-3);
   white-space: nowrap;
 }
+
+/* ---- botão instalar app ---- */
+.btn-instalar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.btn-instalar svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-instalar:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.btn-instalar[hidden] {
+  display: none;
+}
