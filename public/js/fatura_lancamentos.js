@@ -1,7 +1,12 @@
 // public/js/fatura_lancamentos.js
 // Lançamentos de um ciclo de fatura com edição e exclusão dentro do modal do cartão.
-// Consome app_fatura_lancamentos, app_atualizar_lancamento_cartao e app_excluir_lancamento_cartao.
+// A edição abre o mesmo formulário de lançamento usado em Transações (formulario.js),
+// com tipo, conta, forma de pagamento, parcelamento e rateio já preenchidos.
+// A exclusão usa app_excluir_lancamento_cartao (com escopo por parcela) e cai
+// para web_excluir_transacao quando a RPC não existe no banco.
 import { sb } from './supabase.js';
+import { transacaoExcluir } from './dados.js';
+import { abrirFormulario } from './formulario.js';
 
 /* ==== utilidades ==== */
 
@@ -126,51 +131,6 @@ function listaHtml() {
     </div>`;
 }
 
-/* ==== edição ==== */
-
-function formHtml(t) {
-  return `
-    <form class="cartao-form" data-fl-form data-id="${esc(t.id)}" novalidate>
-      <label class="campo">
-        <span class="campo__rotulo">Descrição</span>
-        <input type="text" name="descricao" maxlength="80" value="${esc(t.descricao)}">
-      </label>
-
-      <div class="cartao-form__linha">
-        <label class="campo">
-          <span class="campo__rotulo">Categoria</span>
-          <input type="text" name="categoria_text" maxlength="40" value="${esc(t.categoria)}">
-        </label>
-        <label class="campo">
-          <span class="campo__rotulo">Data</span>
-          <input type="date" name="data_transacao" value="${esc(t.data)}">
-        </label>
-      </div>
-
-      <div class="cartao-form__linha">
-        <label class="campo">
-          <span class="campo__rotulo">Valor total</span>
-          <input type="number" name="valor_total" min="0.01" step="0.01" value="${t.valorTotal.toFixed(2)}">
-        </label>
-        <label class="campo">
-          <span class="campo__rotulo">Status</span>
-          <select name="status">
-            <option value="realizado"${t.status === 'realizado' ? ' selected' : ''}>Realizado</option>
-            <option value="previsto"${t.status === 'previsto' ? ' selected' : ''}>Previsto</option>
-          </select>
-        </label>
-      </div>
-
-      <p class="cartao-form__erro" data-fl-erro hidden></p>
-      <p class="fatura-lanc__meta">Ao alterar o valor total, as divisões entre responsáveis são reajustadas na mesma proporção.</p>
-
-      <div class="cartao-form__acoes">
-        <button class="btn-secundario" type="button" data-fl-acao="cancelar">Cancelar</button>
-        <button class="btn-primario" type="submit" data-fl-salvar>Salvar</button>
-      </div>
-    </form>`;
-}
-
 /* ==== exclusão ==== */
 
 function exclusaoHtml(t) {
@@ -211,11 +171,6 @@ function pintar() {
 
   if (estado.carregando) {
     corpo.innerHTML = '<p class="carregando">Carregando…</p>';
-    return;
-  }
-
-  if (estado.tela === 'editar' && estado.alvo) {
-    corpo.innerHTML = formHtml(estado.alvo);
     return;
   }
 
@@ -279,51 +234,72 @@ async function carregar() {
   pintar();
 }
 
-/* ==== ações ==== */
+/* ==== edição pelo formulário de lançamento ==== */
 
-async function salvar(form) {
-  const dados = new FormData(form);
-  const id = Number(form.dataset.id || 0);
-  const erroEl = form.querySelector('[data-fl-erro]');
-  const btn = form.querySelector('[data-fl-salvar]');
-  const valor = num(String(dados.get('valor_total') || '0').replace(',', '.'));
-
-  if (!id) return;
-
-  if (valor <= 0) {
-    mostrarErro(erroEl, 'Informe um valor maior que zero.');
-    return;
-  }
-
-  const payload = {
-    descricao: String(dados.get('descricao') || '').trim(),
-    categoria_text: String(dados.get('categoria_text') || '').trim(),
-    data_transacao: String(dados.get('data_transacao') || ''),
-    valor_total: valor,
-    status: String(dados.get('status') || '')
+function itemParaFormulario(t) {
+  return {
+    id: t.id,
+    tipo: 'despesa',
+    data: t.data,
+    valor: t.valorTotal,
+    descricao: t.descricao,
+    categoria: t.categoria,
+    status: t.status || 'previsto',
+    parcelas_total: t.parcelas
   };
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Salvando…';
-  }
-
-  const { error } = await sb.rpc('app_atualizar_lancamento_cartao', { p_id: id, p_dados: payload });
-
-  if (error) {
-    mostrarErro(erroEl, error.message);
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Salvar';
-    }
-    return;
-  }
-
-  estado.tela = 'lista';
-  estado.alvo = null;
-  await carregar();
-  if (typeof estado.aoAtualizar === 'function') estado.aoAtualizar();
 }
+
+// O formulário é um modal próprio; garante que ele fique acima do modal do cartão
+// mesmo quando já estava montado no DOM antes dele.
+function trazerFormularioParaFrente() {
+  const form = document.getElementById('form-transacao');
+  if (form) form.style.zIndex = '9999';
+}
+
+// Ao fechar o formulário, o formulario.js remove a trava de rolagem do body.
+// Como o modal do cartão continua aberto, a trava é reposta aqui.
+function vigiarFormulario() {
+  const form = document.getElementById('form-transacao');
+  if (!form || form.dataset.flVigiado === '1') return;
+  form.dataset.flVigiado = '1';
+
+  const observador = new MutationObserver(() => {
+    if (!form.hidden) return;
+    const modal = document.getElementById('cartao-modal');
+    if (modal && !modal.hidden) document.body.classList.add('sem-rolagem');
+  });
+
+  observador.observe(form, { attributes: true, attributeFilter: ['hidden'] });
+}
+
+function editar(t) {
+  if (!t) return;
+
+  const promessa = abrirFormulario({
+    item: itemParaFormulario(t),
+    onSalvo: async () => {
+      const modal = document.getElementById('cartao-modal');
+      if (modal && !modal.hidden) document.body.classList.add('sem-rolagem');
+      await carregar();
+      if (typeof estado.aoAtualizar === 'function') estado.aoAtualizar();
+    }
+  });
+
+  trazerFormularioParaFrente();
+  vigiarFormulario();
+
+  if (promessa && typeof promessa.catch === 'function') {
+    promessa.catch((e) => {
+      const corpo = corpoEl();
+      if (corpo) {
+        corpo.innerHTML = '<div class="aviso aviso--erro">' +
+          esc(e && e.message ? e.message : String(e)) + '</div>';
+      }
+    });
+  }
+}
+
+/* ==== exclusão ==== */
 
 async function confirmarExclusao(id) {
   const painel = document.querySelector('#cartao-modal [data-fl-exclusao]');
@@ -336,8 +312,23 @@ async function confirmarExclusao(id) {
     p_escopo: escopo
   });
 
-  if (error) {
+  if (!error) {
+    estado.tela = 'lista';
+    estado.alvo = null;
+    await carregar();
+    if (typeof estado.aoAtualizar === 'function') estado.aoAtualizar();
+    return;
+  }
+
+  if (!rpcAusente(error.message) || escopo !== 'parcela') {
     mostrarErro(erroEl, error.message);
+    return;
+  }
+
+  try {
+    await transacaoExcluir(id);
+  } catch (e) {
+    mostrarErro(erroEl, e && e.message ? e.message : String(e));
     return;
   }
 
@@ -384,11 +375,7 @@ function ligarEventos() {
     if (acao === 'editar') {
       const item = estado.itens.find((t) => t.id === String(id));
       if (!item) return;
-      estado.alvo = item;
-      estado.tela = 'editar';
-      pintar();
-      const primeiro = document.querySelector('#cartao-modal [data-fl-form] input[name="descricao"]');
-      if (primeiro) primeiro.focus();
+      editar(item);
       return;
     }
 
@@ -402,13 +389,6 @@ function ligarEventos() {
     }
 
     if (acao === 'confirmar-exclusao') confirmarExclusao(id);
-  });
-
-  modal.addEventListener('submit', async (ev) => {
-    const form = ev.target instanceof Element ? ev.target.closest('[data-fl-form]') : null;
-    if (!form) return;
-    ev.preventDefault();
-    await salvar(form);
   });
 }
 

@@ -980,7 +980,7 @@ function validar(dados) {
   if (!dados.data) return 'Informe a data do lançamento.';
   if (!(dados.valor > 0)) return 'Informe um valor maior que zero no campo Valor.';
   if (!dados.descricao) return 'Informe uma descrição para o lançamento.';
-  if (!dados.banco_id) return 'Selecione a conta do lançamento.';
+  if (!dados.banco_id && !dados.cartao_id) return 'Selecione a conta do lançamento.';
 
   if (dados.tipo === 'transferencia') {
     if (!dados.banco_destino_id) return 'Selecione a conta de destino.';
