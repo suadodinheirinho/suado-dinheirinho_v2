@@ -1,11 +1,12 @@
 // public/js/fatura_lancamentos.js
 // Lançamentos de um ciclo de fatura com edição e exclusão dentro do modal do cartão.
-// A edição abre o mesmo formulário de lançamento usado em Transações (formulario.js),
-// com tipo, conta, forma de pagamento, parcelamento e rateio já preenchidos.
+// A edição abre o mesmo formulário de lançamento usado em Transações (formulario.js).
 // A exclusão usa app_excluir_lancamento_cartao (com escopo por parcela) e cai
 // para web_excluir_transacao quando a RPC não existe no banco.
+// Mostra o rateio da fatura por responsável e, em cada linha, o valor total e a
+// parte do usuário logado.
 import { sb } from './supabase.js';
-import { transacaoExcluir } from './dados.js';
+import { transacaoExcluir, divisoesListar, pessoasListar, usuarioAtual } from './dados.js';
 import { abrirFormulario } from './formulario.js';
 
 /* ==== utilidades ==== */
@@ -17,6 +18,42 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 const ENTIDADES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ENTIDADES[c]);
+
+function pegar(obj, chaves, padrao) {
+  const alvo = padrao === undefined ? null : padrao;
+  if (!obj || typeof obj !== 'object') return alvo;
+  const mapa = new Map(Object.keys(obj).map((k) => [k.toLowerCase(), k]));
+  for (let i = 0; i < chaves.length; i += 1) {
+    const real = mapa.get(String(chaves[i]).toLowerCase());
+    if (real !== undefined) {
+      const v = obj[real];
+      if (v !== null && v !== undefined && v !== '') return v;
+    }
+  }
+  return alvo;
+}
+
+function lista(dado, chaves) {
+  if (Array.isArray(dado)) return dado;
+  const v = pegar(dado, chaves, []);
+  return Array.isArray(v) ? v : [];
+}
+
+function iniciaisDe(nome) {
+  const partes = String(nome === null || nome === undefined ? '' : nome).trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return '';
+  if (partes.length === 1) return partes[0].slice(0, 2).toLocaleUpperCase('pt-BR');
+  return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
+}
+
+function normalizarNome(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function brData(iso) {
   const p = String(iso || '').slice(0, 10).split('-');
@@ -54,18 +91,161 @@ function normalizarLista(dado) {
   else if (dado && Array.isArray(dado.transacoes)) bruto = dado.transacoes;
   else if (dado && Array.isArray(dado.itens)) bruto = dado.itens;
 
-  return bruto.map((t) => ({
-    id: String(t.id === null || t.id === undefined ? '' : t.id),
-    descricao: String(t.descricao || 'Lançamento'),
-    categoria: String(t.categoria || t.categoria_text || ''),
-    data: String(t.data || t.data_transacao || '').slice(0, 10),
-    vencimento: String(t.vencimento || t.data_vencimento || '').slice(0, 10),
-    valor: num(t.valor === undefined || t.valor === null ? t.valor_total : t.valor),
-    valorTotal: num(t.valor_total === undefined || t.valor_total === null ? t.valor : t.valor_total),
-    parcelas: num(t.parcelas_total || t.parcelas || 1) || 1,
-    status: String(t.status || ''),
-    statusParte: String(t.status_parte || '')
-  })).filter((t) => t.id);
+  return bruto.map((t) => {
+    const minha = num(t.valor === undefined || t.valor === null ? t.valor_total : t.valor);
+    const total = num(t.valor_total === undefined || t.valor_total === null ? t.valor : t.valor_total);
+
+    return {
+      id: String(t.id === null || t.id === undefined ? '' : t.id),
+      descricao: String(t.descricao || 'Lançamento'),
+      categoria: String(t.categoria || t.categoria_text || ''),
+      data: String(t.data || t.data_transacao || '').slice(0, 10),
+      vencimento: String(t.vencimento || t.data_vencimento || '').slice(0, 10),
+      valor: minha,
+      valorTotal: total || minha,
+      parcelas: num(t.parcelas_total || t.parcelas || 1) || 1,
+      status: String(t.status || ''),
+      statusParte: String(t.status_parte || ''),
+      divisoes: []
+    };
+  }).filter((t) => t.id);
+}
+
+/* ==== rateio ==== */
+
+function marcarEu(divisoes, eu) {
+  if (!eu) return;
+
+  const meuId = String(eu.id || '');
+  const meuEmail = String(eu.email || '').toLowerCase();
+  const meuNome = normalizarNome(eu.nome);
+
+  divisoes.forEach((d) => {
+    if (meuId && d.id === meuId) { d.eu = true; return; }
+    if (meuEmail && d.id && d.id.toLowerCase() === meuEmail) { d.eu = true; return; }
+    if (meuNome && d.nome && normalizarNome(d.nome) === meuNome) d.eu = true;
+  });
+}
+
+async function carregarRateio(itens) {
+  const ids = itens.map((t) => t.id).filter(Boolean);
+  if (!ids.length) return;
+
+  const [divisoes, pessoas, eu] = await Promise.all([
+    divisoesListar(ids).catch(() => null),
+    pessoasListar().catch(() => null),
+    usuarioAtual().catch(() => null)
+  ]);
+
+  const mapaPessoas = new Map();
+  lista(pessoas, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((p) => {
+      const id = String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id'], '') || '');
+      if (!id) return;
+      mapaPessoas.set(id, {
+        nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido', 'email'], '') || ''),
+        avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem', 'url_foto'], '') || '')
+      });
+    });
+
+  const porTransacao = new Map();
+
+  lista(divisoes, ['divisoes', 'responsaveis', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((d) => {
+      const tid = String(pegar(d, ['transacao_id', 'id_transacao', 'transacao'], '') || '');
+      if (!tid) return;
+
+      const id = String(pegar(d, ['usuario_id', 'id', 'membro_id', 'user_id', 'pessoa_id'], '') || '');
+      const nome = String(pegar(d, [
+        'nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido',
+        'usuario_nome', 'responsavel_nome', 'email'
+      ], '') || '');
+      const valor = num(pegar(d, ['valor_responsavel', 'valor', 'valor_divisao', 'parte', 'share'], 0));
+      const pago = Boolean(pegar(d, ['pago', 'quitado', 'status_pago'], false));
+
+      if (!porTransacao.has(tid)) porTransacao.set(tid, []);
+      porTransacao.get(tid).push({ id, nome, avatar: '', valor, pago, eu: false });
+    });
+
+  itens.forEach((t) => {
+    const achado = porTransacao.get(t.id);
+
+    if (!achado || !achado.length) {
+      t.divisoes = [{ id: '', nome: '', avatar: '', valor: t.valor, pago: false, eu: true }];
+      return;
+    }
+
+    achado.forEach((d) => {
+      const daBase = d.id ? mapaPessoas.get(d.id) : null;
+      if (daBase) {
+        if (!d.nome && daBase.nome) d.nome = daBase.nome;
+        if (!d.avatar && daBase.avatar) d.avatar = daBase.avatar;
+      }
+    });
+
+    marcarEu(achado, eu);
+    t.divisoes = achado;
+  });
+}
+
+// Soma por responsável em toda a fatura.
+function resumoRateio() {
+  const mapa = new Map();
+
+  estado.itens.forEach((t) => {
+    (t.divisoes || []).forEach((d) => {
+      const chave = d.id || ('nome:' + normalizarNome(d.nome));
+      if (!mapa.has(chave)) {
+        mapa.set(chave, { id: d.id, nome: d.nome, avatar: d.avatar, valor: 0, pago: 0, eu: false });
+      }
+
+      const reg = mapa.get(chave);
+      reg.valor += d.valor;
+      if (d.pago) reg.pago += d.valor;
+      if (d.eu) reg.eu = true;
+      if (!reg.nome && d.nome) reg.nome = d.nome;
+      if (!reg.avatar && d.avatar) reg.avatar = d.avatar;
+    });
+  });
+
+  return Array.from(mapa.values()).sort((a, b) => b.valor - a.valor);
+}
+
+function avatarHtml(d) {
+  const letra = iniciaisDe(d.nome) || '👤';
+  const img = d.avatar
+    ? '<img class="conta-avatar__img" src="' + esc(d.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+    : '';
+
+  return '<span class="conta-avatar conta-avatar--pessoa" aria-hidden="true">' +
+    '<span class="conta-avatar__letra">' + esc(letra) + '</span>' + img + '</span>';
+}
+
+function rateioHtml() {
+  const linhas = resumoRateio();
+  if (linhas.length < 2) return '';
+
+  const itens = linhas.map((d) => {
+    const nome = d.nome || 'Responsável';
+    const rotulo = d.eu ? nome + ' (você)' : nome;
+    const selo = d.pago >= d.valor - 0.01
+      ? '<span class="pill pill--ok">Pago</span>'
+      : d.pago > 0
+        ? '<span class="pill pill--warn">Parcial</span>'
+        : '<span class="pill pill--neutro">Pendente</span>';
+
+    return '<li class="fatura-lanc__rateio-item">' +
+      avatarHtml(d) +
+      '<span class="fatura-lanc__rateio-nome">' + esc(rotulo) + '</span>' +
+      '<span class="fatura-lanc__rateio-valor">' + brl(d.valor) + '</span>' +
+      selo +
+      '</li>';
+  }).join('');
+
+  return '<div class="fatura-lanc__rateio">' +
+    '<p class="fatura-lanc__rateio-titulo">Rateio da fatura</p>' +
+    '<ul class="fatura-lanc__rateio-lista">' + itens + '</ul>' +
+    '</div>';
 }
 
 /* ==== selos ==== */
@@ -87,6 +267,11 @@ function itemHtml(t) {
     t.parcelas > 1 ? t.parcelas + 'x' : ''
   ].filter(Boolean).join(' · ');
 
+  const multi = (t.divisoes || []).length > 1;
+  const parte = multi && Math.abs(t.valorTotal - t.valor) > 0.01
+    ? '<span class="fatura-lanc__parte">Sua parte ' + brl(t.valor) + '</span>'
+    : '';
+
   return `
     <li class="fatura-lanc__item">
       <div class="fatura-lanc__texto">
@@ -94,7 +279,8 @@ function itemHtml(t) {
         <span class="fatura-lanc__meta">${esc(meta || 'Sem categoria')}</span>
       </div>
       <div class="fatura-lanc__lado">
-        <span class="fatura-lanc__valor">${brl(t.valor)}</span>
+        <span class="fatura-lanc__valor">${brl(t.valorTotal)}</span>
+        ${parte}
         ${seloParte(t.statusParte)}
         <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end">
           <button class="btn-acao" type="button" data-fl-acao="editar" data-id="${esc(t.id)}" title="Editar lançamento" aria-label="Editar lançamento">${ICONE.editar}</button>
@@ -117,13 +303,14 @@ function listaHtml() {
       <p class="dia-vazio">Nenhum lançamento nesta fatura.</p>`;
   }
 
-  const total = estado.itens.reduce((s, t) => s + t.valor, 0);
+  const total = estado.itens.reduce((s, t) => s + t.valorTotal, 0);
 
   return `
     <div class="fatura-lanc__topo">
       ${voltar}
       <span class="pill pill--neutro">${estado.itens.length} ${estado.itens.length === 1 ? 'lançamento' : 'lançamentos'}</span>
     </div>
+    ${rateioHtml()}
     <ul class="fatura-lanc__lista">${estado.itens.map(itemHtml).join('')}</ul>
     <div class="fatura-lanc__total">
       <span>Total da fatura</span>
@@ -149,7 +336,7 @@ function exclusaoHtml(t) {
   return `
     <div class="cartao-form" data-fl-exclusao data-id="${esc(t.id)}">
       <p class="fatura-lanc__nome">${esc(t.descricao)}</p>
-      <p class="fatura-lanc__meta">${brl(t.valor)} · ${esc(brData(t.data))}</p>
+      <p class="fatura-lanc__meta">${brl(t.valorTotal)} · ${esc(brData(t.data))}</p>
       ${escopos}
       <p class="cartao-form__erro" data-fl-erro hidden></p>
       <div class="cartao-form__acoes">
@@ -225,6 +412,7 @@ async function carregar() {
 
   try {
     estado.itens = await buscar();
+    await carregarRateio(estado.itens);
   } catch (e) {
     estado.itens = [];
     estado.erro = e && e.message ? e.message : String(e);

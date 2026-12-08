@@ -3187,3 +3187,62 @@ span#user-avatar{
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---- rateio da fatura ---- */
+.fatura-lanc__rateio {
+  margin: 0 0 12px;
+  padding: 12px;
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-sm);
+}
+
+.fatura-lanc__rateio-titulo {
+  margin: 0 0 8px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--texto-4);
+}
+
+.fatura-lanc__rateio-lista {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fatura-lanc__rateio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fatura-lanc__rateio-nome {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texto);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fatura-lanc__rateio-valor {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--texto);
+  white-space: nowrap;
+}
+
+.fatura-lanc__parte {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--texto-3);
+  white-space: nowrap;
+}

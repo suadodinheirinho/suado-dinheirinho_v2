@@ -227,7 +227,8 @@ export function filtrosAtivos() {
 function campo(t, chaves, padrao) {
   const v = pegar(t, chaves, null);
   if (v !== null && v !== undefined && v !== '') return v;
-  const d = t && t.dados && typeof t.dados === 'object' ? t.dados : null;
+  const d = t && t.dados && typeof t.dados === 'object' ? t.dados
+    : (t && t.bruto && typeof t.bruto === 'object' ? t.bruto : null);
   if (d) {
     const w = pegar(d, chaves, null);
     if (w !== null && w !== undefined && w !== '') return w;
@@ -370,6 +371,8 @@ function normalizar(dado) {
         tipo,
         status: campo(t, ['status', 'situacao'], null),
         valor: num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
+        valorTotal: num(campo(t, ['valor_total', 'total_transacao', 'valor_bruto'], 0)) ||
+          num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
         categoria: String(campo(t, ['categoria_text', 'categoria', 'categoria_nome', 'plano_conta'], '') || ''),
         subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
         cartao_id: String(campo(t, ['cartao_id', 'card_id'], '') || ''),
@@ -786,7 +789,11 @@ async function carregarPagamentos(itens) {
 }
 
 function valorCelula(t) {
-  const v = Math.abs(t.valor);
+  const minha = Math.abs(num(t.valor));
+  const total = Math.abs(num(t.valorTotal)) || minha;
+  const multi = Boolean(t.responsaveis && t.responsaveis.length > 1);
+  const v = multi ? total : minha;
+
   const classe = t.tipo === 'receita'
     ? 'lanc-valor--pos'
     : t.tipo === 'transferencia'
@@ -800,10 +807,10 @@ function valorCelula(t) {
   const marca = selo ? '<span class="lanc-selo">' + selo + '</span>' : '';
 
   if (t.fatura) {
-    const total = num(t.fatura.total);
+    const totalFatura = num(t.fatura.total);
     const pago = pagoFatura(t);
-    const linha = pago > 0 && pago < total - 0.01
-      ? '<span class="lanc-parte">Pago ' + brl(pago) + ' de ' + brl(total) + '</span>'
+    const linha = pago > 0 && pago < totalFatura - 0.01
+      ? '<span class="lanc-parte">Pago ' + brl(pago) + ' de ' + brl(totalFatura) + '</span>'
       : '';
     return principal + linha + marca;
   }
@@ -821,7 +828,11 @@ function valorCelula(t) {
 }
 
 function valorCartao(t) {
-  const v = Math.abs(t.valor);
+  const minha = Math.abs(num(t.valor));
+  const total = Math.abs(num(t.valorTotal)) || minha;
+  const multi = Boolean(t.responsaveis && t.responsaveis.length > 1);
+  const v = multi ? total : minha;
+
   const classe = t.tipo === 'receita'
     ? 'lanc-valor--pos'
     : t.tipo === 'transferencia'
@@ -831,21 +842,6 @@ function valorCartao(t) {
 
   return '<span class="lanc-cartao__valor lanc-valor ' + classe + '">' +
     sinal + brl(v) + '</span>';
-}
-
-function acoesHtml(t) {
-  if (t.fatura) {
-    return '<button class="btn-acao" type="button" data-acao="ver" data-id="' + esc(t.id) + '" title="Ver lançamentos" aria-label="Ver lançamentos">' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' +
-      '</button>';
-  }
-
-  return '<button class="btn-acao" type="button" data-acao="editar" data-id="' + esc(t.id) + '" title="Editar" aria-label="Editar">' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>' +
-    '</button>' +
-    '<button class="btn-acao btn-acao--perigo" type="button" data-acao="excluir" data-id="' + esc(t.id) + '" title="Excluir" aria-label="Excluir">' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/></svg>' +
-    '</button>';
 }
 
 function cartaoHtml(t) {
