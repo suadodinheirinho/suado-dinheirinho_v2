@@ -34,6 +34,7 @@ import {
 import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
 import { abrirFormulario } from './formulario.js';
+import { sb } from './supabase.js';
 
 /* ==== utilidades ==== */
 
@@ -180,6 +181,8 @@ const estado = {
   pagamentoBanco: '',
   pagamentoData: '',
   faturaPagando: null,
+  faturaDetalhe: null,
+  itemOcupado: null,
   ocupado: null
 };
 
@@ -1743,6 +1746,164 @@ function responsaveisDetalheHtml(t) {
     </div>`;
 }
 
+/* ==== itens da fatura: editar e excluir ==== */
+
+function itensFaturaDe(dado) {
+  return lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
+    .map((i) => ({
+      id: String(pegar(i, ['id', 'transacao_id'], '') || ''),
+      data: String(pegar(i, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
+      descricao: String(pegar(i, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
+      categoria: String(pegar(i, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
+      valor: num(pegar(i, ['valor', 'valor_total', 'total'], 0)),
+      status: String(pegar(i, ['status', 'situacao'], '') || ''),
+      parcelas: Math.max(1, num(pegar(i, ['parcelas_total', 'parcelas'], 1)))
+    }));
+}
+
+function itemFaturaAcoesHtml(i) {
+  if (!i || !i.id) return '';
+
+  const id = esc(i.id);
+
+  return '<span class="dia-item__acoes">' +
+    '<button class="btn-acao" type="button" data-fat-acao="editar" data-id="' + id +
+    '" title="Editar lançamento" aria-label="Editar lançamento">' + ICONE_ACAO.editar + '</button>' +
+    '<button class="btn-acao btn-acao--perigo" type="button" data-fat-acao="excluir" data-id="' + id +
+    '" title="Excluir lançamento" aria-label="Excluir lançamento">' + ICONE_ACAO.excluir + '</button>' +
+    '</span>';
+}
+
+function acharItemFatura(id) {
+  const t = estado.faturaDetalhe;
+  if (!t || !t.fatura) return null;
+  return t.fatura.itens.find((i) => i.id === String(id)) || null;
+}
+
+function itemFaturaParaFormulario(i) {
+  return {
+    id: i.id,
+    tipo: 'despesa',
+    data: i.data,
+    valor: i.valor,
+    descricao: i.descricao,
+    categoria: i.categoria,
+    status: i.status || 'previsto',
+    parcelas_total: i.parcelas || 1
+  };
+}
+
+async function recarregarFatura(t) {
+  if (!t || !t.fatura) return;
+
+  try {
+    const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+    t.fatura.itens = itensFaturaDe(dado);
+  } catch (e) {
+    /* mantém os itens atuais */
+  }
+
+  await carregarRateioFatura(t);
+
+  const el = document.getElementById('transf-modal');
+  const corpo = el ? el.querySelector('[data-transf-corpo]') : null;
+  if (corpo && el && !el.hidden) corpo.innerHTML = detalheHtml(t);
+}
+
+async function atualizarFaturaAposEdicao(t) {
+  try {
+    await carregarFaturas();
+    const nova = estado.faturas.find((f) => f.id === t.id);
+    if (nova && nova.fatura) {
+      t.fatura.total = nova.fatura.total;
+      t.fatura.pago = nova.fatura.pago;
+      t.fatura.quantidade = nova.fatura.quantidade;
+      t.status = nova.status;
+      t.data = nova.data;
+    }
+  } catch (e) {
+    /* mantém os totais atuais */
+  }
+
+  await recarregarFatura(t);
+  pintarTabela();
+}
+
+// O formulário é um modal próprio: sobe acima do detalhe e devolve a trava
+// de rolagem do body quando fecha, porque o detalhe continua aberto.
+function vigiarFormularioTransf() {
+  const form = document.getElementById('form-transacao');
+  if (!form || form.dataset.transfVigiado === '1') return;
+  form.dataset.transfVigiado = '1';
+
+  const observador = new MutationObserver(() => {
+    if (!form.hidden) return;
+    const modal = document.getElementById('transf-modal');
+    if (modal && !modal.hidden) document.body.classList.add('sem-rolagem');
+  });
+
+  observador.observe(form, { attributes: true, attributeFilter: ['hidden'] });
+}
+
+function editarItemFatura(id) {
+  const t = estado.faturaDetalhe;
+  const i = acharItemFatura(id);
+  if (!t || !i) return;
+
+  const promessa = abrirFormulario({
+    item: itemFaturaParaFormulario(i),
+    onSalvo: async () => {
+      const modal = document.getElementById('transf-modal');
+      if (modal && !modal.hidden) document.body.classList.add('sem-rolagem');
+      await atualizarFaturaAposEdicao(t);
+    }
+  });
+
+  const form = document.getElementById('form-transacao');
+  if (form) form.style.zIndex = '9999';
+
+  vigiarFormularioTransf();
+
+  if (promessa && typeof promessa.catch === 'function') {
+    promessa.catch((e) => {
+      toast(e && e.message ? e.message : String(e));
+    });
+  }
+}
+
+async function excluirItemFatura(id) {
+  const t = estado.faturaDetalhe;
+  const i = acharItemFatura(id);
+  if (!t || !i || estado.itemOcupado) return;
+
+  const nome = i.descricao || 'este lançamento';
+  if (!window.confirm('Excluir "' + nome + '" da fatura? Esta ação não pode ser desfeita.')) return;
+
+  estado.itemOcupado = id;
+
+  try {
+    const { error } = await sb.rpc('app_excluir_lancamento_cartao', {
+      p_id: Number(id),
+      p_escopo: 'parcela'
+    });
+
+    if (error) {
+      if (!ehRpcAusente(error.message)) throw new Error(error.message);
+      await transacaoExcluir(id);
+    }
+
+    estado.erro = null;
+    estado.erroCodigo = null;
+
+    await atualizarFaturaAposEdicao(t);
+    toast('Lançamento excluído da fatura.');
+  } catch (e) {
+    toast(e && e.message ? e.message : String(e));
+  } finally {
+    estado.itemOcupado = null;
+  }
+}
+
 function detalheFaturaHtml(t) {
   const f = t.fatura;
   const total = num(f.total);
@@ -1751,8 +1912,11 @@ function detalheFaturaHtml(t) {
   const diaPagamento = dataPagamentoFatura(t);
 
   const linhas = f.itens.map((i) => {
-    const meta = [brDataCurta(i.data), i.categoria ? rotuloCategoria(i.categoria) : '']
-      .filter(Boolean).join(' · ');
+    const meta = [
+      brDataCurta(i.data),
+      i.categoria ? rotuloCategoria(i.categoria) : '',
+      i.parcelas > 1 ? i.parcelas + 'x' : ''
+    ].filter(Boolean).join(' · ');
 
     return `
       <li class="dia-item">
@@ -1762,6 +1926,7 @@ function detalheFaturaHtml(t) {
         </div>
         <div class="dia-item__lado">
           <span class="dia-item__valor valor-neg">- ${brl(Math.abs(i.valor))}</span>
+          ${itemFaturaAcoesHtml(i)}
         </div>
       </li>`;
   }).join('');
@@ -1855,12 +2020,33 @@ function modalShell() {
     b.addEventListener('click', fecharDetalhe);
   });
 
+  el.querySelectorAll('[data-fechar-transf]').forEach((b) => {
+    b.addEventListener('click', fecharDetalhe);
+  });
+
+  el.addEventListener('click', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    const btn = alvo.closest('[data-fat-acao]');
+    if (!btn) return;
+
+    ev.preventDefault();
+
+    const id = btn.dataset.id || '';
+    const acao = btn.dataset.fatAcao;
+
+    if (acao === 'editar') editarItemFatura(id);
+    else if (acao === 'excluir') excluirItemFatura(id);
+  });
+
   return el;
 }
 
 export function fecharDetalhe() {
   const el = document.getElementById('transf-modal');
   if (el) el.hidden = true;
+  estado.faturaDetalhe = null;
   document.body.classList.remove('sem-rolagem');
 }
 
@@ -1876,6 +2062,8 @@ async function abrirDetalhe(id) {
   const dataEl = el.querySelector('[data-transf-data]');
   const corpo = el.querySelector('[data-transf-corpo]');
 
+  estado.faturaDetalhe = t.fatura ? t : null;
+
   if (dataEl) dataEl.textContent = dataLonga(t.data);
   if (corpo) corpo.innerHTML = detalheHtml(t);
 
@@ -1887,15 +2075,7 @@ async function abrirDetalhe(id) {
   if (!t.fatura.itens.length && t.fatura.quantidade > 0) {
     try {
       const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
-      t.fatura.itens = lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
-        .map((i) => ({
-          id: String(pegar(i, ['id', 'transacao_id'], '') || ''),
-          data: String(pegar(i, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
-          descricao: String(pegar(i, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
-          categoria: String(pegar(i, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
-          valor: num(pegar(i, ['valor', 'valor_total', 'total'], 0)),
-          status: String(pegar(i, ['status', 'situacao'], '') || '')
-        }));
+      t.fatura.itens = itensFaturaDe(dado);
     } catch (e) {
       /* mantém o resumo da fatura */
     }

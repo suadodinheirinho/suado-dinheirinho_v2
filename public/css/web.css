@@ -3285,3 +3285,10 @@ span#user-avatar{
 
 /* três ações na coluna de ações */
 .lanc-tabela .col-acoes { width: 104px; }
+
+/* ações dentro de cada lançamento da fatura */
+.dia-item__acoes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
