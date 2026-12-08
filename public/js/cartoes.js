@@ -6,9 +6,9 @@ import {
   cartaoSalvar,
   cartaoExcluir,
   cartaoFaturas,
-  cartaoFaturaLancamentos,
   cartaoFaturaPagar
 } from './dados.js';
+import { abrirLancamentosFatura } from './fatura_lancamentos.js';
 
 /* ==== utilidades ==== */
 
@@ -131,29 +131,6 @@ function classeSelo(texto) {
   if (s === 'parcial') return 'pill--warn';
   if (s === 'em aberto') return 'pill--bad';
   return 'pill--neutro';
-}
-
-function tokenStatusTexto(s) {
-  const v = String(s || '').toLowerCase();
-  if (!v) return '';
-  if (v.indexOf('realiz') >= 0 || v.indexOf('pago') >= 0 || v.indexOf('quit') >= 0) return 'Pago';
-  if (v.indexOf('parcial') >= 0) return 'Parcial';
-  if (v.indexOf('previst') >= 0 || v.indexOf('aberto') >= 0 || v.indexOf('pendent') >= 0) return 'Em aberto';
-  return String(s);
-}
-
-function normalizarLancamento(t) {
-  return {
-    id: String(pegar(t, ['id', 'transacao_id'], '') || ''),
-    data: String(pegar(t, ['data', 'data_transacao', 'dia'], '') || '').slice(0, 10),
-    descricao: String(pegar(t, ['descricao', 'historico', 'nome'], 'Lançamento') || 'Lançamento'),
-    categoria: String(pegar(t, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
-    subcategoria: String(pegar(t, ['subcategoria', 'subcategoria_text'], '') || ''),
-    valor: num(pegar(t, ['valor', 'valor_total', 'total'], 0)),
-    status: String(pegar(t, ['status', 'situacao'], '') || ''),
-    parcelas: num(pegar(t, ['parcelas_total', 'parcelas'], 1)) || 1,
-    forma: String(pegar(t, ['forma_pagamento', 'forma'], '') || '')
-  };
 }
 
 /* ==== selos ==== */
@@ -388,12 +365,8 @@ function modalShell() {
     await salvar(form);
   });
 
-  el.querySelectorAll('[data-cartao-fechar]').forEach((b) => {
-    b.addEventListener('click', fecharCartaoModal);
-  });
   ligarControles(el);
   return el;
-
 }
 
 export function fecharCartaoModal() {
@@ -580,69 +553,22 @@ async function abrirFaturas(c) {
   }
 }
 
-function lancamentosHtml(itens, cartao, inicio, fim) {
-  const voltar = `<button type="button" class="btn btn--pequeno" data-cartao-acao="voltar-faturas" data-id="${esc(cartao.id)}">Voltar</button>`;
-  if (!itens.length) {
-    return `<div class="fatura-lanc__topo">${voltar}</div>
-      <p class="dia-vazio">Nenhum lançamento nesta fatura.</p>`;
-  }
-  const total = itens.reduce((s, t) => s + t.valor, 0);
-  const linhas = itens.map((t) => {
-    const meta = [
-      t.data ? brData(t.data) : '',
-      t.categoria,
-      t.parcelas > 1 ? t.parcelas + 'x' : ''
-    ].filter(Boolean).join(' · ');
-    const selo = tokenStatusTexto(t.status);
-    return `
-      <li class="fatura-lanc__item">
-        <div class="fatura-lanc__texto">
-          <span class="fatura-lanc__nome">${esc(t.descricao)}</span>
-          <span class="fatura-lanc__meta">${esc(meta || 'Sem categoria')}</span>
-        </div>
-        <div class="fatura-lanc__lado">
-          <span class="fatura-lanc__valor">${brl(t.valor)}</span>
-          ${selo ? `<span class="pill ${classeSelo(selo)}">${esc(selo)}</span>` : ''}
-        </div>
-      </li>`;
-  }).join('');
-  return `
-    <div class="fatura-lanc__topo">
-      ${voltar}
-      <span class="pill pill--neutro">${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</span>
-    </div>
-    <ul class="fatura-lanc__lista">${linhas}</ul>
-    <div class="fatura-lanc__total">
-      <span>Total da fatura</span>
-      <strong>${brl(total)}</strong>
-    </div>`;
-}
-
 async function abrirLancamentos(c, inicio, fim) {
   if (!c || !inicio || !fim) {
     toast('Ciclo da fatura indisponível.');
     return;
   }
-  const el = modalShell();
-  const titulo = el.querySelector('#cartao-modal-titulo');
-  const sub = el.querySelector('[data-cartao-sub]');
-  const corpo = el.querySelector('[data-cartao-corpo]');
-  if (titulo) titulo.textContent = 'Lançamentos da fatura';
-  if (sub) sub.textContent = c.nome + ' · ' + brData(inicio) + ' – ' + brData(fim);
-  if (corpo) corpo.innerHTML = '<p class="carregando">Carregando…</p>';
-  el.hidden = false;
-  document.body.classList.add('sem-rolagem');
-  try {
-    const dado = await cartaoFaturaLancamentos(c.id, inicio, fim);
-    const itens = lista(dado, ['lancamentos', 'transacoes', 'itens', 'dados'])
-      .map(normalizarLancamento);
-    if (corpo) corpo.innerHTML = lancamentosHtml(itens, c, inicio, fim);
-  } catch (e) {
-    if (corpo) {
-      corpo.innerHTML = '<div class="aviso aviso--erro">' +
-        esc(e && e.message ? e.message : String(e)) + '</div>';
-    }
-  }
+
+  modalShell();
+
+  await abrirLancamentosFatura({
+    cartaoId: c.id,
+    cartaoNome: c.nome,
+    inicio,
+    fim,
+    aoAtualizar: carregar,
+    aoVoltar: () => abrirFaturas(c)
+  });
 }
 
 async function pagarFatura(id, inicio, fim) {
