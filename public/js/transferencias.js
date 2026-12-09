@@ -160,6 +160,7 @@ const estado = {
   itens: [],
   faturas: [],
   linhas: [],
+  cartaoItens: [],
   busca: '',
   tipo: '',
   status: '',
@@ -1762,6 +1763,52 @@ function itensFaturaDe(dado) {
     }));
 }
 
+// Itens do mesmo cartão que já estão na listagem do período. Cobre tarifas,
+// IOF e juros que a RPC do ciclo não devolve.
+function itensDoPeriodoNoCartao(cartaoId, inicio, fim) {
+  const alvo = String(cartaoId || '');
+  const ini = String(inicio || '').slice(0, 10);
+  const f = String(fim || '').slice(0, 10);
+  if (!alvo || !ini || !f) return [];
+
+  return estado.itens
+    .filter((t) => t && !t.fatura && String(t.cartao_id || '') === alvo)
+    .filter((t) => t.data >= ini && t.data <= f)
+    .map((t) => ({
+      id: String(t.id),
+      data: t.data,
+      descricao: t.descricao || 'Lançamento',
+      categoria: t.categoria || '',
+      valor: num(t.valorTotal) || num(t.valor),
+      status: t.status || '',
+      parcelas: 1
+    }))
+    .filter((i) => i.id);
+}
+
+function mesclarItensFatura(itens, extras) {
+  const vistos = new Set();
+  const saida = [];
+
+  (Array.isArray(itens) ? itens : []).forEach((i) => {
+    if (!i || !i.id) return;
+    const chave = String(i.id);
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    saida.push(i);
+  });
+
+  (Array.isArray(extras) ? extras : []).forEach((i) => {
+    if (!i || !i.id) return;
+    const chave = String(i.id);
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    saida.push(i);
+  });
+
+  return saida.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+}
+
 /* ==== detalhe de um lançamento da fatura ==== */
 
 // O item da fatura é uma transação de cartão: ela está em estado.cartaoItens
@@ -1986,11 +2033,13 @@ function itemFaturaParaFormulario(i) {
 async function recarregarFatura(t) {
   if (!t || !t.fatura) return;
 
+  const extras = itensDoPeriodoNoCartao(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+
   try {
     const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
-    t.fatura.itens = itensFaturaDe(dado);
+    t.fatura.itens = mesclarItensFatura(itensFaturaDe(dado), extras);
   } catch (e) {
-    /* mantém os itens atuais */
+    t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
   }
 
   await carregarRateioFatura(t);
@@ -2272,13 +2321,17 @@ async function abrirDetalheDe(t, voltarPara, modoItem) {
 
   if (!t.fatura) return;
 
-  if (!t.fatura.itens.length && t.fatura.quantidade > 0) {
+  const extras = itensDoPeriodoNoCartao(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+
+  if (!t.fatura.itens.length && (t.fatura.quantidade > 0 || extras.length)) {
     try {
       const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
-      t.fatura.itens = itensFaturaDe(dado);
+      t.fatura.itens = mesclarItensFatura(itensFaturaDe(dado), extras);
     } catch (e) {
-      /* mantém o resumo da fatura */
+      t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
     }
+  } else if (extras.length) {
+    t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
   }
 
   await carregarRateioFatura(t);
@@ -2816,6 +2869,7 @@ export async function renderTransferencias(ctx) {
   estado.erroCodigo = null;
   estado.linhas = [];
   estado.faturas = [];
+  estado.cartaoItens = [];
   estado.pagamentosFatura = {};
   estado.faturaPagando = null;
 
@@ -2851,6 +2905,7 @@ export async function renderTransferencias(ctx) {
     const fim = String(ctx.fim).slice(0, 10);
 
     estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
+    estado.cartaoItens = estado.itens.filter((t) => t.cartao_id);
 
     await carregarFaturas();
     if (estado.ctx !== ctx) return;
