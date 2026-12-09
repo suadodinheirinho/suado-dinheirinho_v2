@@ -3707,3 +3707,88 @@ span#user-avatar{
   .casa-acoes { flex-direction: column; align-items: stretch; }
   .campo--dias { width: 100%; }
 }
+
+/* Pagamentos da fatura (detalhe do lançamento) */
+.fatura-pag__lista {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.fatura-pag__item {
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.fatura-pag__data {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.fatura-pag__conta {
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fatura-pag__valor {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.fatura-pag__rodape {
+  display: flex;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.12);
+}
+
+.fatura-pag__rodape div {
+  display: grid;
+  gap: 2px;
+}
+
+.fatura-pag__rodape span {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.fatura-pag__rodape strong {
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.fatura-pag__vazio {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+@media (max-width: 720px) {
+  .fatura-pag__item {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "data valor" "conta conta";
+    row-gap: 2px;
+  }
+
+  .fatura-pag__data { grid-area: data; }
+  .fatura-pag__valor { grid-area: valor; }
+  .fatura-pag__conta { grid-area: conta; }
+}

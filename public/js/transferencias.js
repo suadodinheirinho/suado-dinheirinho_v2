@@ -2379,7 +2379,65 @@ function detalheHtml(t) {
       </div>
     </div>
 
-    ${responsaveisDetalheHtml(t)}`;
+    ${responsaveisDetalheHtml(t)}
+    ${pagamentosFaturaHtml(t)}`;
+}
+
+/* ==== pagamentos da fatura ==== */
+
+function nomeContaPagamento(id) {
+  const alvo = String(id || '');
+  if (!alvo) return '';
+  const achado = (estado.contas || []).find((c) => String(c.id) === alvo);
+  return achado ? String(achado.nome || '') : '';
+}
+
+function pagamentosFaturaHtml(t) {
+  const f = t && t.fatura;
+  if (!f) return '';
+
+  const info = estado.pagamentosFatura[String(t.id)];
+  const listaPag = ((info && info.pagamentos) || f.pagamentos || [])
+    .slice()
+    .sort((a, b) => (String(a.data) < String(b.data) ? 1 : String(a.data) > String(b.data) ? -1 : 0));
+
+  const total = num(f.total);
+  const pago = num(info ? info.pago : f.pago);
+  const restante = Math.max(0, total - pago);
+
+  if (!listaPag.length) {
+    return `
+      <div class="dia-secao">
+        <div class="dia-secao__topo">
+          <span class="dia-secao__titulo">Pagamentos</span>
+          <span class="pill pill--neutro">Nenhum</span>
+        </div>
+        <p class="fatura-pag__vazio">Nenhum pagamento registrado nesta fatura.</p>
+      </div>`;
+  }
+
+  const linhas = listaPag.map((p) => {
+    const conta = nomeContaPagamento(p.banco_id);
+    return `
+      <li class="fatura-pag__item">
+        <span class="fatura-pag__data">${esc(brDataCurta(p.data) || '—')}</span>
+        <span class="fatura-pag__conta">${esc(conta || 'Conta não informada')}</span>
+        <span class="fatura-pag__valor">${brl(p.valor)}</span>
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Pagamentos</span>
+        <span class="pill pill--neutro">${listaPag.length} ${listaPag.length === 1 ? 'pagamento' : 'pagamentos'}</span>
+      </div>
+      <ul class="fatura-pag__lista">${linhas}</ul>
+      <div class="fatura-pag__rodape">
+        <div><span>Pago</span><strong>${brl(pago)}</strong></div>
+        <div><span>Restante</span><strong>${brl(restante)}</strong></div>
+      </div>
+    </div>`;
 }
 
 function modalShell() {
@@ -2488,6 +2546,7 @@ async function abrirDetalheDe(t, voltarPara, modoItem) {
   }
 
   await carregarRateioFatura(t);
+  await carregarContasPagamento();
 
   if (corpo && !el.hidden) corpo.innerHTML = html();
 }
