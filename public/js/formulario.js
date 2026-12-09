@@ -78,6 +78,15 @@ function iniciaisDe(nome) {
   return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
+function normalizarNome(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /* ==== estado ==== */
 
 const estado = {
@@ -352,7 +361,7 @@ function cartoesDe(dado) {
 function pessoasDe(dado) {
   return lista(dado, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
     .map((p) => ({
-      id: String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || ''),
+      id: String(pegar(p, ['usuario_id', 'membro_id', 'user_id', 'pessoa_id', 'id', 'uuid'], '') || ''),
       nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'email'], '') || ''),
       avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture'], '') || '')
     }))
@@ -860,7 +869,10 @@ function preencherCampos(fonte) {
   const total = num(item.valor);
 
   estado.rateio = estado.pessoas.map((p) => {
-    const achou = divisoes.find((d) => String(d.id) === String(p.id));
+    const achou = divisoes.find((d) => String(d.id) === String(p.id)) ||
+      divisoes.find((d) => d.nome && p.nome &&
+        normalizarNome(d.nome) === normalizarNome(p.nome));
+
     return {
       id: p.id,
       nome: p.nome,
@@ -870,12 +882,12 @@ function preencherCampos(fonte) {
     };
   });
 
-  if (!divisoes.length && estado.rateio.length) {
+  // Nenhum rateio reconhecido: aplica a regra do novo lançamento — você
+  // marcado com o valor cheio — em vez de deixar a lista toda desmarcada.
+  if (!estado.rateio.some((r) => r.ativo)) {
     const eu = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
     let alvo = estado.rateio.find((r) => r.id === eu);
-
     if (!alvo && estado.rateio.length === 1) alvo = estado.rateio[0];
-
     if (alvo) {
       alvo.ativo = true;
       alvo.valor = total;
@@ -883,6 +895,12 @@ function preencherCampos(fonte) {
       distribuirIgual();
       return;
     }
+  }
+
+  // Responsável único com valor zerado no banco recebe o total.
+  const unico = estado.rateio.filter((r) => r.ativo);
+  if (unico.length === 1 && !(num(unico[0].valor) > 0) && total > 0) {
+    unico[0].valor = total;
   }
 
   pintarRateio();

@@ -2035,13 +2035,17 @@ function vigiarFormularioTransf() {
   observador.observe(form, { attributes: true, attributeFilter: ['hidden'] });
 }
 
-function editarItemFatura(id) {
+async function editarItemFatura(id) {
   const t = estado.faturaDetalhe;
   const i = acharItemFatura(id);
   if (!t || !i) return;
 
+  const linhas = await responsaveisDoItem(id);
+  const item = itemFaturaParaFormulario(i);
+  if (linhas.length) item.responsaveis = linhas;
+
   const promessa = abrirFormulario({
-    item: itemFaturaParaFormulario(i),
+    item,
     onSalvo: async () => {
       const modal = document.getElementById('transf-modal');
       if (modal && !modal.hidden) document.body.classList.add('sem-rolagem');
