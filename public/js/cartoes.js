@@ -11,7 +11,8 @@ import {
   cartaoExcluir,
   cartaoFaturas,
   cartaoFaturaPagar,
-  cartaoRemaperarPagamentos
+  cartaoRemaperarPagamentos,
+  cartaoCiclosCongelar
 } from './dados.js';
 import { abrirLancamentosFatura } from './fatura_lancamentos.js';
 
@@ -538,11 +539,6 @@ async function salvar(form) {
   }
 
   try {
-    const salvo = await cartaoSalvar(id || null, payload);
-    const cartaoId = id || String(pegar(salvo, ['id', 'cartao_id'], '') || '');
-
-    if (cartaoId) {
-      try {
     if (id) {
       try {
         await cartaoCiclosCongelar(id);
