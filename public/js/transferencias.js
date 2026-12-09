@@ -1869,13 +1869,18 @@ async function verItemFatura(id) {
 
   let t = acharTransacaoPorId(id);
 
-  if (!t) {
-    t = transacaoDeItemFatura(i);
-    t.responsaveis = await responsaveisDoItem(id);
-    t.responsavel = t.responsaveis[0] || null;
+  if (!t) t = transacaoDeItemFatura(i);
+
+  // O rateio é buscado pelo id do item em qualquer caminho: a transação vinda
+  // de estado.cartaoItens pode não trazer responsaveis preenchidos.
+  const linhas = await responsaveisDoItem(id);
+
+  if (linhas.length) {
+    t.responsaveis = linhas;
+    t.responsavel = linhas[0];
   }
 
-  await abrirDetalheDe(t, fatura);
+  await abrirDetalheDe(t, fatura, true);
 }
 
 async function voltarParaFatura() {
@@ -1896,6 +1901,52 @@ async function voltarParaFatura() {
   await carregarRateioFatura(t);
 
   if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
+}
+
+/* ==== responsáveis do item da fatura ==== */
+
+function responsaveisItemHtml(linhas) {
+  const listaP = Array.isArray(linhas)
+    ? linhas.filter((d) => d && (d.nome || d.id))
+    : [];
+
+  if (!listaP.length) {
+    return '<div class="dia-secao">' +
+      '<div class="dia-secao__topo">' +
+      '<span class="dia-secao__titulo">Responsáveis</span>' +
+      '</div>' +
+      '<p class="dia-secao__vazio">Nenhum responsável definido neste lançamento.</p>' +
+      '</div>';
+  }
+
+  const itens = listaP.map((d) => {
+    const nome = d.nome || 'Responsável';
+    const rotulo = d.eu ? nome + ' (você)' : nome;
+
+    return '<div class="conta-linha resp-linha">' +
+      avatarPessoaHtml(d) +
+      '<span class="conta-nome">' + esc(rotulo) + '</span>' +
+      (d.valor > 0 ? '<span class="resp-linha__valor">' + brl(d.valor) + '</span>' : '') +
+      '</div>';
+  }).join('');
+
+  return '<div class="dia-secao">' +
+    '<div class="dia-secao__topo">' +
+    '<span class="dia-secao__titulo">Responsáveis</span>' +
+    '<span class="dia-secao__meta">' + listaP.length + '</span>' +
+    '</div>' +
+    itens +
+    '</div>';
+}
+
+// detalheHtml já fecha com responsaveisDetalheHtml(t). Se aquela seção não
+// saiu (lista vazia ou um único responsável), acrescenta a nossa.
+function corpoDetalheItemHtml(t) {
+  const base = detalheHtml(t);
+  const temSecao = base.indexOf('dia-secao__titulo">Responsáveis') >= 0;
+
+  return voltarFaturaHtml() + base +
+    (temSecao ? '' : responsaveisItemHtml(t.responsaveis));
 }
 
 function itemFaturaAcoesHtml(i) {
@@ -2203,16 +2254,25 @@ async function abrirDetalhe(id) {
   await abrirDetalheDe(t, null);
 }
 
-async function abrirDetalheDe(t, voltarPara) {
+async function abrirDetalhe(id) {
+  const t = acharItem(id);
+  if (!t) return;
+
+  await abrirDetalheDe(t, null, false);
+}
+
+async function abrirDetalheDe(t, voltarPara, modoItem) {
   const el = modalShell();
   const dataEl = el.querySelector('[data-transf-data]');
   const corpo = el.querySelector('[data-transf-corpo]');
+
+  const html = () => (modoItem ? corpoDetalheItemHtml(t) : corpoDetalheHtml(t));
 
   estado.faturaVoltar = voltarPara || null;
   estado.faturaDetalhe = t.fatura ? t : (voltarPara || null);
 
   if (dataEl) dataEl.textContent = dataLonga(t.data);
-  if (corpo) corpo.innerHTML = corpoDetalheHtml(t);
+  if (corpo) corpo.innerHTML = html();
 
   el.hidden = false;
   document.body.classList.add('sem-rolagem');
@@ -2230,7 +2290,7 @@ async function abrirDetalheDe(t, voltarPara) {
 
   await carregarRateioFatura(t);
 
-  if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
+  if (corpo && !el.hidden) corpo.innerHTML = html();
 }
 
 /* ==== modal de pagamento da fatura ==== */
