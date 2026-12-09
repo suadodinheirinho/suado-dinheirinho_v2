@@ -10,7 +10,8 @@ import {
   cartaoSalvar,
   cartaoExcluir,
   cartaoFaturas,
-  cartaoFaturaPagar
+  cartaoFaturaPagar,
+  cartaoRemaperarPagamentos
 } from './dados.js';
 import { abrirLancamentosFatura } from './fatura_lancamentos.js';
 
@@ -537,7 +538,17 @@ async function salvar(form) {
   }
 
   try {
-    await cartaoSalvar(id || null, payload);
+    const salvo = await cartaoSalvar(id || null, payload);
+    const cartaoId = id || String(pegar(salvo, ['id', 'cartao_id'], '') || '');
+
+    if (cartaoId) {
+      try {
+        await cartaoRemaperarPagamentos(cartaoId);
+      } catch (e) {
+        /* o cartão já foi salvo; o remapeamento pode ser refeito depois */
+      }
+    }
+
     fecharCartaoModal();
     toast(id ? 'Cartão atualizado.' : 'Cartão cadastrado.');
     await carregar();

@@ -122,6 +122,12 @@ export const cartaoFaturaDesfazerParcial = (id, inicio, fim) =>
     p_fim: fim
   });
 
+export const cartaoRemaperarPagamentos = (id, meses = 24) =>
+  chamar('app_cartao_remapear_pagamentos', {
+    p_cartao_id: Number(id),
+    p_meses: Number(meses) || 24
+  });
+
 export const transacoesListar = (inicio, fim, filtros = {}) =>
   chamar('web_listar_transacoes', {
     p_inicio: inicio,
