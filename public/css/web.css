@@ -3292,3 +3292,33 @@ span#user-avatar{
   align-items: center;
   gap: 6px;
 }
+
+/* barra de retorno do detalhe do item para a fatura */
+.dia-voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dia-voltar svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dia-voltar:hover {
+  background: #f1f5f9;
+}

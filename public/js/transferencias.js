@@ -182,6 +182,7 @@ const estado = {
   pagamentoData: '',
   faturaPagando: null,
   faturaDetalhe: null,
+  faturaVoltar: null,
   itemOcupado: null,
   ocupado: null
 };
@@ -1761,12 +1762,150 @@ function itensFaturaDe(dado) {
     }));
 }
 
+/* ==== detalhe de um lançamento da fatura ==== */
+
+// O item da fatura é uma transação de cartão: ela está em estado.cartaoItens
+// (janela de 120 dias), não em estado.linhas. Procura nas três fontes.
+function acharTransacaoPorId(id) {
+  const alvo = String(id);
+  const fontes = [estado.cartaoItens, estado.itens, estado.linhas];
+
+  for (let f = 0; f < fontes.length; f += 1) {
+    const fonte = fontes[f];
+    if (!Array.isArray(fonte)) continue;
+
+    const achado = fonte.find((t) => t && !t.fatura && String(t.id) === alvo);
+    if (achado) return achado;
+  }
+
+  return null;
+}
+
+function transacaoDeItemFatura(i) {
+  const f = estado.faturaDetalhe && estado.faturaDetalhe.fatura ? estado.faturaDetalhe.fatura : null;
+
+  return {
+    id: i.id,
+    data: i.data,
+    descricao: i.descricao,
+    tipo: 'despesa',
+    status: i.status || 'previsto',
+    valor: i.valor,
+    categoria: i.categoria,
+    subcategoria: '',
+    cartao_id: f ? f.cartaoId : '',
+    cartao_nome: f ? f.cartaoNome : '',
+    banco: { id: '', nome: '', logo: '', icone: '💳', cor: '' },
+    destino: { id: '', nome: '', logo: '', icone: '', cor: '' },
+    responsaveis: [],
+    responsavel: null,
+    fatura: null
+  };
+}
+
+async function responsaveisDoItem(id) {
+  try {
+    const r = await Promise.all([
+      divisoesListar([id]).catch(() => null),
+      pessoasListar().catch(() => null),
+      usuarioAtual().catch(() => null)
+    ]);
+
+    const mapaP = new Map();
+
+    lista(r[1], ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
+      .forEach((p) => {
+        const pid = String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || '');
+        if (!pid) return;
+        mapaP.set(pid, {
+          nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido', 'email'], '') || ''),
+          avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture', 'imagem', 'url_foto'], '') || '')
+        });
+      });
+
+    const linhas = lista(r[0], ['divisoes', 'responsaveis', 'itens', 'dados', 'registros', 'rows'])
+      .map((d) => {
+        const rid = String(pegar(d, ['usuario_id', 'id', 'membro_id', 'user_id', 'pessoa_id'], '') || '');
+        const nome = String(pegar(d, [
+          'nome', 'nome_completo', 'full_name', 'name', 'display_name', 'apelido',
+          'usuario_nome', 'responsavel_nome', 'email'
+        ], '') || '');
+        const base = mapaP.get(rid) || null;
+
+        return {
+          id: rid,
+          nome: nome || (base && base.nome) || '',
+          avatar: (base && base.avatar) || '',
+          valor: num(pegar(d, ['valor_responsavel', 'valor', 'valor_divisao', 'parte', 'share'], 0)),
+          eu: false
+        };
+      })
+      .filter((d) => d.id || d.nome);
+
+    marcarEuRateio(linhas, r[2]);
+
+    return linhas;
+  } catch (e) {
+    return [];
+  }
+}
+
+function voltarFaturaHtml() {
+  if (!estado.faturaVoltar) return '';
+
+  return '<button class="dia-voltar" type="button" data-fat-acao="voltar">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>' +
+    '<span>Voltar para a fatura</span></button>';
+}
+
+function corpoDetalheHtml(t) {
+  return voltarFaturaHtml() + detalheHtml(t);
+}
+
+async function verItemFatura(id) {
+  const fatura = estado.faturaDetalhe;
+  const i = acharItemFatura(id);
+  if (!i) return;
+
+  let t = acharTransacaoPorId(id);
+
+  if (!t) {
+    t = transacaoDeItemFatura(i);
+    t.responsaveis = await responsaveisDoItem(id);
+    t.responsavel = t.responsaveis[0] || null;
+  }
+
+  await abrirDetalheDe(t, fatura);
+}
+
+async function voltarParaFatura() {
+  const t = estado.faturaVoltar;
+  estado.faturaVoltar = null;
+
+  if (!t) return;
+
+  estado.faturaDetalhe = t;
+
+  const el = modalShell();
+  const dataEl = el.querySelector('[data-transf-data]');
+  const corpo = el.querySelector('[data-transf-corpo]');
+
+  if (dataEl) dataEl.textContent = dataLonga(t.data);
+  if (corpo) corpo.innerHTML = corpoDetalheHtml(t);
+
+  await carregarRateioFatura(t);
+
+  if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
+}
+
 function itemFaturaAcoesHtml(i) {
   if (!i || !i.id) return '';
 
   const id = esc(i.id);
 
   return '<span class="dia-item__acoes">' +
+    '<button class="btn-acao" type="button" data-fat-acao="ver" data-id="' + id +
+    '" title="Ver detalhes" aria-label="Ver detalhes">' + ICONE_ACAO.ver + '</button>' +
     '<button class="btn-acao" type="button" data-fat-acao="editar" data-id="' + id +
     '" title="Editar lançamento" aria-label="Editar lançamento">' + ICONE_ACAO.editar + '</button>' +
     '<button class="btn-acao btn-acao--perigo" type="button" data-fat-acao="excluir" data-id="' + id +
@@ -1807,7 +1946,7 @@ async function recarregarFatura(t) {
 
   const el = document.getElementById('transf-modal');
   const corpo = el ? el.querySelector('[data-transf-corpo]') : null;
-  if (corpo && el && !el.hidden) corpo.innerHTML = detalheHtml(t);
+  if (corpo && el && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
 }
 
 async function atualizarFaturaAposEdicao(t) {
@@ -2036,8 +2175,10 @@ function modalShell() {
     const id = btn.dataset.id || '';
     const acao = btn.dataset.fatAcao;
 
-    if (acao === 'editar') editarItemFatura(id);
+    if (acao === 'ver') verItemFatura(id);
+    else if (acao === 'editar') editarItemFatura(id);
     else if (acao === 'excluir') excluirItemFatura(id);
+    else if (acao === 'voltar') voltarParaFatura();
   });
 
   return el;
@@ -2047,6 +2188,7 @@ export function fecharDetalhe() {
   const el = document.getElementById('transf-modal');
   if (el) el.hidden = true;
   estado.faturaDetalhe = null;
+  estado.faturaVoltar = null;
   document.body.classList.remove('sem-rolagem');
 }
 
@@ -2058,14 +2200,19 @@ async function abrirDetalhe(id) {
   const t = acharItem(id);
   if (!t) return;
 
+  await abrirDetalheDe(t, null);
+}
+
+async function abrirDetalheDe(t, voltarPara) {
   const el = modalShell();
   const dataEl = el.querySelector('[data-transf-data]');
   const corpo = el.querySelector('[data-transf-corpo]');
 
-  estado.faturaDetalhe = t.fatura ? t : null;
+  estado.faturaVoltar = voltarPara || null;
+  estado.faturaDetalhe = t.fatura ? t : (voltarPara || null);
 
   if (dataEl) dataEl.textContent = dataLonga(t.data);
-  if (corpo) corpo.innerHTML = detalheHtml(t);
+  if (corpo) corpo.innerHTML = corpoDetalheHtml(t);
 
   el.hidden = false;
   document.body.classList.add('sem-rolagem');
@@ -2083,7 +2230,7 @@ async function abrirDetalhe(id) {
 
   await carregarRateioFatura(t);
 
-  if (corpo && !el.hidden) corpo.innerHTML = detalheHtml(t);
+  if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
 }
 
 /* ==== modal de pagamento da fatura ==== */
