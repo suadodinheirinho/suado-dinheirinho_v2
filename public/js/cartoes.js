@@ -9,6 +9,11 @@ import {
   cartaoFaturaPagar
 } from './dados.js';
 import { abrirLancamentosFatura } from './fatura_lancamentos.js';
+import { limiteDoCartao } from './transferencias.js';
+
+// dentro do laço de render, com await:
+const lim = await limiteDoCartao(c);
+// lim.limite, lim.usado, lim.disponivel, lim.pct
 
 /* ==== utilidades ==== */
 

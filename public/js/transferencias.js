@@ -16,6 +16,8 @@
 // conta de origem e data do pagamento, acumula em web_cartao_fatura_pagamentos
 // e só quita o ciclo quando a soma alcança o total. O saldo desconta o que já
 // foi pago.
+// O limite usado do cartão é o que ainda está em aberto nas faturas do ciclo,
+// e não o acumulado histórico: cada pagamento devolve limite na proporção paga.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -382,6 +384,7 @@ function normalizar(dado) {
         subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
         cartao_id: String(campo(t, ['cartao_id', 'card_id'], '') || ''),
         cartao_nome: String(campo(t, ['cartao_nome', 'cartao_apelido'], '') || ''),
+        forma_pagamento: String(campo(t, ['forma_pagamento', 'forma_pgto', 'payment_method'], '') || ''),
         banco: bancoLado(t, CHAVES_BANCO),
         destino: bancoLado(t, CHAVES_DESTINO),
         responsaveis: responsaveisLado(t),
@@ -622,6 +625,8 @@ function minhaPartePaga(t) {
 
 /* ==== pagamento da fatura ==== */
 
+// Quanto já foi pago nesta fatura. Lê o cache de pagamentos e, na falta dele,
+// o campo pago que veio da RPC do ciclo.
 function pagoFatura(t) {
   const info = estado.pagamentosFatura[String(t.id)];
   if (info) return num(info.pago);
@@ -1765,15 +1770,46 @@ function itensFaturaDe(dado) {
 
 // Itens do mesmo cartão que já estão na listagem do período. Cobre tarifas,
 // IOF e juros que a RPC do ciclo não devolve.
-function itensDoPeriodoNoCartao(cartaoId, inicio, fim) {
+// Um lançamento pertence ao cartão pelo id; quando o id não veio, cai no nome
+// do cartão ou na forma de pagamento.
+function ehDoCartao(t, cartaoId, cartaoNome) {
   const alvo = String(cartaoId || '');
+  const doItem = String((t && t.cartao_id) || '');
+
+  if (alvo && doItem === alvo) return true;
+  if (doItem) return false;
+
+  const nome = normalizarNome(cartaoNome);
+  if (!nome) return false;
+
+  return [t && t.cartao_nome, t && t.forma_pagamento]
+    .map(normalizarNome)
+    .filter(Boolean)
+    .some((r) => r === nome || r.indexOf(nome) >= 0 || nome.indexOf(r) >= 0);
+}
+
+// Busca o ciclo inteiro por conta própria: a lista do período selecionado não
+// serve, porque a fatura de dezembro é fechada com as compras de novembro.
+async function transacoesDoCicloNoCartao(cartaoId, cartaoNome, inicio, fim) {
   const ini = String(inicio || '').slice(0, 10);
   const f = String(fim || '').slice(0, 10);
-  if (!alvo || !ini || !f) return [];
+  if (!ini || !f) return [];
 
-  return estado.itens
-    .filter((t) => t && !t.fatura && String(t.cartao_id || '') === alvo)
-    .filter((t) => t.data >= ini && t.data <= f)
+  let brutos = [];
+
+  try {
+    brutos = await carregarTodos(ini, f);
+  } catch (e) {
+    return [];
+  }
+
+  return normalizar(brutos)
+    .filter((t) => !t.fatura && ehDoCartao(t, cartaoId, cartaoNome))
+    .filter((t) => t.data >= ini && t.data <= f);
+}
+
+function itensDeTransacoesCartao(listaTransf) {
+  return (Array.isArray(listaTransf) ? listaTransf : [])
     .map((t) => ({
       id: String(t.id),
       data: t.data,
@@ -1784,6 +1820,22 @@ function itensDoPeriodoNoCartao(cartaoId, inicio, fim) {
       parcelas: 1
     }))
     .filter((i) => i.id);
+}
+
+function mesclarTransacoes(base, extras) {
+  const vistos = new Set();
+  const saida = [];
+
+  (Array.isArray(base) ? base : []).concat(Array.isArray(extras) ? extras : [])
+    .forEach((t) => {
+      if (!t || !t.id) return;
+      const chave = String(t.id);
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      saida.push(t);
+    });
+
+  return saida;
 }
 
 function mesclarItensFatura(itens, extras) {
@@ -1808,6 +1860,97 @@ function mesclarItensFatura(itens, extras) {
 
   return saida.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 }
+
+/* ==== limite do cartão ==== */
+
+// Quanto ainda está em aberto numa fatura. Aceita tanto a transação de fatura
+// (com .fatura aninhada) quanto o objeto cru vindo de app_cartao_faturas.
+function emAbertoDaFatura(t) {
+  if (!t) return 0;
+
+  if (t.fatura) {
+    return Math.max(0, num(t.fatura.total) - pagoFatura(t));
+  }
+
+  const total = num(t.valor != null ? t.valor : t.total);
+  const pago = num(t.pagoValor != null ? t.pagoValor : t.valorPago) || (t.pago ? total : 0);
+  return Math.max(0, total - pago);
+}
+
+function faturasDoCartaoNaMemoria(cartaoId) {
+  const alvo = String(cartaoId || '');
+  if (!alvo) return [];
+
+  return (estado.faturas || []).filter((f) => {
+    if (!f) return false;
+    const id = String(f.cartao_id || (f.fatura && f.fatura.cartaoId) || '');
+    return id === alvo;
+  });
+}
+
+// Limite usado = soma do que ainda está em aberto nas faturas do cartão.
+// Fatura paga (ou paga em parte) devolve limite na mesma proporção.
+function limiteUsadoDoCartao(cartao) {
+  const alvo = String((cartao && (cartao.id || cartao.cartaoId)) || '');
+  if (!alvo) return num(cartao && cartao.limiteUsado);
+
+  const faturas = faturasDoCartaoNaMemoria(alvo);
+  if (!faturas.length) return num(cartao && cartao.limiteUsado);
+
+  return faturas.reduce((s, f) => s + emAbertoDaFatura(f), 0);
+}
+
+// Busca as faturas do cartão quando a tela de Cartões abre antes da tabela.
+async function faturasDoCartao(cartaoId) {
+  const alvo = String(cartaoId || '');
+  if (!alvo) return [];
+
+  const naMemoria = faturasDoCartaoNaMemoria(alvo);
+  if (naMemoria.length) return naMemoria;
+
+  try {
+    const dado = await cartaoFaturas(alvo, 12);
+
+    return lista(dado, ['faturas', 'itens', 'dados'])
+      .map((f) => {
+        const inicio = String(pegar(f, ['inicio'], '') || '').slice(0, 10);
+        const fim = String(pegar(f, ['fim'], '') || '').slice(0, 10);
+        const total = num(pegar(f, ['total'], 0));
+        const pago = num(pegar(f, ['pago'], 0));
+        const quantidade = num(pegar(f, ['quantidade'], 0));
+
+        return {
+          id: 'fatura:' + alvo + '|' + inicio,
+          cartao_id: alvo,
+          valor: total,
+          pago,
+          fatura: { cartaoId: alvo, inicio, fim, total, pago, quantidade }
+        };
+      })
+      .filter((f) => f.fatura.inicio && (f.fatura.total > 0 || f.fatura.quantidade > 0));
+  } catch (e) {
+    return [];
+  }
+}
+
+// Usado pela tela de Cartões: devolve limite, usado, disponível e percentual.
+export async function limiteDoCartao(cartao) {
+  const id = String((cartao && (cartao.id || cartao.cartaoId)) || '');
+  const limite = num(cartao && cartao.limite);
+
+  const faturas = await faturasDoCartao(id);
+
+  const usado = faturas.length
+    ? faturas.reduce((s, f) => s + emAbertoDaFatura(f), 0)
+    : num(cartao && cartao.limiteUsado);
+
+  const disponivel = limite - usado;
+  const pct = limite > 0 ? Math.min(100, Math.max(0, (usado / limite) * 100)) : 0;
+
+  return { limite, usado, disponivel, pct };
+}
+
+export { limiteUsadoDoCartao };
 
 /* ==== detalhe de um lançamento da fatura ==== */
 
@@ -2033,7 +2176,12 @@ function itemFaturaParaFormulario(i) {
 async function recarregarFatura(t) {
   if (!t || !t.fatura) return;
 
-  const extras = itensDoPeriodoNoCartao(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+  const doCiclo = await transacoesDoCicloNoCartao(
+    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim);
+
+  estado.cartaoItens = mesclarTransacoes(estado.cartaoItens, doCiclo);
+
+  const extras = itensDeTransacoesCartao(doCiclo);
 
   try {
     const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
@@ -2321,7 +2469,12 @@ async function abrirDetalheDe(t, voltarPara, modoItem) {
 
   if (!t.fatura) return;
 
-  const extras = itensDoPeriodoNoCartao(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+  const doCiclo = await transacoesDoCicloNoCartao(
+    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim);
+
+  estado.cartaoItens = mesclarTransacoes(estado.cartaoItens, doCiclo);
+
+  const extras = itensDeTransacoesCartao(doCiclo);
 
   if (!t.fatura.itens.length && (t.fatura.quantidade > 0 || extras.length)) {
     try {
