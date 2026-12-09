@@ -1,6 +1,10 @@
 // public/js/cartoes.js
 // Tela de Cartões: visão geral, fatura do ciclo atual e histórico por cartão.
 // Consome app_cartoes_listar, app_cartao_salvar, app_cartao_excluir e app_cartao_faturas.
+// O limite usado é calculado pelas faturas em aberto (total - pago) de cada
+// cartão, e não pelo acumulado histórico: cada pagamento devolve limite na
+// mesma proporção. Nada é importado de transferencias.js, para o módulo não
+// depender de exports que podem não existir.
 import {
   cartoesListar,
   cartaoSalvar,
@@ -9,11 +13,6 @@ import {
   cartaoFaturaPagar
 } from './dados.js';
 import { abrirLancamentosFatura } from './fatura_lancamentos.js';
-import { limiteDoCartao } from './transferencias.js';
-
-// dentro do laço de render, com await:
-const lim = await limiteDoCartao(c);
-// lim.limite, lim.usado, lim.disponivel, lim.pct
 
 /* ==== utilidades ==== */
 
@@ -91,6 +90,7 @@ function normalizarCartao(c) {
     limite,
     usado,
     disponivel: disponivelBruto === null ? limite - usado : num(disponivelBruto),
+    pct: limite > 0 ? Math.min(100, Math.max(0, (usado / limite) * 100)) : 0,
     diaFechamento: num(pegar(c, ['dia_fechamento', 'fechamento'], 0)),
     diaVencimento: num(pegar(c, ['dia_vencimento', 'vencimento'], 0)),
     cor: String(pegar(c, ['cor', 'color'], '') || ''),
@@ -138,6 +138,50 @@ function classeSelo(texto) {
   return 'pill--neutro';
 }
 
+/* ==== limite ==== */
+
+// O que ainda está em aberto numa fatura. Fatura paga devolve zero e devolve
+// limite; fatura paga em parte devolve só a diferença.
+function emAbertoFatura(f) {
+  const total = num(f && f.total);
+  const pago = num(f && f.pago);
+  return Math.max(0, total - pago);
+}
+
+// Limite usado = soma do que está em aberto nas faturas do cartão.
+// Se a busca das faturas falhar, mantém o que veio da RPC.
+async function limitesDoCartao(cartoes) {
+  await Promise.all((cartoes || []).map(async (c) => {
+    let faturas = [];
+
+    try {
+      const dado = await cartaoFaturas(c.id, 12);
+      faturas = lista(dado, ['faturas', 'itens', 'dados']).map(normalizarFatura);
+    } catch (e) {
+      faturas = [];
+    }
+
+    if (!faturas.length) {
+      c.pct = c.limite > 0
+        ? Math.min(100, Math.max(0, (c.usado / c.limite) * 100))
+        : 0;
+      return;
+    }
+
+    const usado = faturas.reduce((s, f) => s + emAbertoFatura(f), 0);
+
+    c.usado = usado;
+
+    if (c.limite > 0) {
+      c.disponivel = Math.max(0, c.limite - usado);
+      c.pct = Math.min(100, Math.max(0, (usado / c.limite) * 100));
+    } else {
+      c.disponivel = 0;
+      c.pct = 0;
+    }
+  }));
+}
+
 /* ==== selos ==== */
 
 function seloFatura(c) {
@@ -158,7 +202,7 @@ function seloFaturaItem(f) {
 
 function cartaoVisualHtml(c) {
   const cor = c.cor || '#14284B';
-  const pct = c.limite > 0 ? Math.min(100, Math.max(0, (c.usado / c.limite) * 100)) : 0;
+  const pct = num(c.pct);
   const ocupado = estado.ocupado === c.id;
   const letra = c.icone || iniciaisDe(c.nome) || '💳';
 
@@ -323,6 +367,12 @@ async function carregar() {
     estado.cartoes = lista(dado, ['cartoes', 'itens', 'dados'])
       .map(normalizarCartao)
       .filter((c) => c.id);
+
+    try {
+      await limitesDoCartao(estado.cartoes);
+    } catch (e) {
+      /* mantém os valores que vieram da RPC */
+    }
   } catch (e) {
     estado.cartoes = [];
     estado.erro = e && e.message ? e.message : String(e);
