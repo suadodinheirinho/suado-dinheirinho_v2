@@ -4,12 +4,10 @@
 
 import {
   transacaoSalvar,
-  transacaoSalvarParcelada,
   transacaoObter,
   pessoasListar,
   usuarioAtual,
-  contasSaldos,
-  cartoesListar
+  contasSaldos
 } from './dados.js';
 
 import {
@@ -78,22 +76,12 @@ function iniciaisDe(nome) {
   return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toLocaleUpperCase('pt-BR');
 }
 
-function normalizarNome(s) {
-  return String(s === null || s === undefined ? '' : s)
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /* ==== estado ==== */
 
 const estado = {
   item: null,
   onSalvo: null,
   bancos: [],
-  cartoes: [],
   pessoas: [],
   eu: null,
   apoioCarregado: false,
@@ -111,10 +99,6 @@ function formulario() {
 function campo(nome) {
   const f = formulario();
   return f ? f.elements.namedItem(nome) : null;
-}
-
-function editando() {
-  return Boolean(estado.item && estado.item.id);
 }
 
 /* ==== categorias por tipo ==== */
@@ -146,57 +130,6 @@ function opcoesCategoria(tipo) {
 function categoriaExiste(tipo, chave) {
   if (!chave) return false;
   return gruposDoTipo(tipo).some((g) => g.categorias.some((c) => c.chave === chave));
-}
-
-/* ==== formas de pagamento ==== */
-
-const FORMAS_PAGAMENTO = [
-  { chave: 'pix', rotulo: 'Pix' },
-  { chave: 'dinheiro', rotulo: 'Dinheiro' },
-  { chave: 'debito', rotulo: 'Cartão de débito' },
-  { chave: 'credito', rotulo: 'Cartão de crédito (outro)' },
-  { chave: 'boleto', rotulo: 'Boleto' },
-  { chave: 'transferencia', rotulo: 'Transferência bancária' },
-  { chave: 'vale', rotulo: 'Vale alimentação/refeição' }
-];
-
-const PREFIXO_CARTAO = 'cartao:';
-
-function cartaoPorChave(chave) {
-  const s = String(chave || '');
-  if (s.indexOf(PREFIXO_CARTAO) !== 0) return null;
-  const id = s.slice(PREFIXO_CARTAO.length);
-  return estado.cartoes.find((c) => c.id === id) || null;
-}
-
-function opcoesFormaPagamento() {
-  const base = ['<option value="">Não informar</option>']
-    .concat(FORMAS_PAGAMENTO.map((f) =>
-      '<option value="' + esc(f.chave) + '">' + esc(f.rotulo) + '</option>'));
-
-  if (estado.cartoes.length) {
-    base.push('<optgroup label="Cartões cadastrados">' +
-      estado.cartoes.map((c) =>
-        '<option value="' + esc(PREFIXO_CARTAO + c.id) + '">' +
-        esc(c.nome + (c.bandeira ? ' · ' + c.bandeira : '')) + '</option>').join('') +
-      '</optgroup>');
-  }
-
-  return base.join('');
-}
-
-function formaPagamentoExiste(chave) {
-  if (!chave) return false;
-  if (cartaoPorChave(chave)) return true;
-  return FORMAS_PAGAMENTO.some((f) => f.chave === chave);
-}
-
-function pintarFormas() {
-  const alvo = campo('forma_pagamento');
-  if (!alvo) return;
-  const atual = alvo.value;
-  alvo.innerHTML = opcoesFormaPagamento();
-  alvo.value = formaPagamentoExiste(atual) ? atual : '';
 }
 
 /* ==== montagem ==== */
@@ -232,10 +165,19 @@ function montar() {
               <input type="date" name="data" required>
             </label>
 
-            <label class="campo">
-              <span class="campo__rotulo">Valor</span>
-              <input type="text" name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
-            </label>
+            <div class="campo campo--valor">
+              <label class="campo__rotulo" for="campo-valor">Valor</label>
+              <div class="campo__com-botao">
+                <input id="campo-valor" type="text" name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
+                <button class="campo__calc" type="button" data-calc-abrir aria-label="Abrir calculadora" title="Calculadora">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="4" y="3" width="16" height="18" rx="2"/>
+                    <path d="M8 7h8"/>
+                    <path d="M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
 
             <label class="campo">
               <span class="campo__rotulo">Status</span>
@@ -264,11 +206,6 @@ function montar() {
               <span class="campo__rotulo">Conta</span>
               <select name="banco"><option value="">Selecione a conta</option></select>
             </label>
-
-            <label class="campo campo--largo">
-              <span class="campo__rotulo">Forma de pagamento</span>
-              <select name="forma_pagamento">${opcoesFormaPagamento()}</select>
-            </label>
           </div>
 
           <div class="rateio">
@@ -288,12 +225,284 @@ function montar() {
             </div>
           </div>
         </form>
+
+        <div class="calc" id="calc-valor" tabindex="-1" hidden>
+          <div class="calc__painel" role="group" aria-label="Calculadora do valor">
+            <header class="calc__topo">
+              <span class="calc__titulo">Calculadora</span>
+              <button class="calc__fechar" type="button" data-calc-acao="fechar" aria-label="Fechar calculadora">×</button>
+            </header>
+
+            <div class="calc__visor">
+              <p class="calc__expressao" data-calc-expressao>0</p>
+              <p class="calc__resultado" data-calc-resultado data-erro="0">= R$ 0,00</p>
+            </div>
+
+            <div class="calc__teclado">
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="limpar">C</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="(">(</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla=")">)</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="/">÷</button>
+
+              <button class="calc__tecla" type="button" data-calc-tecla="7">7</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="8">8</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="9">9</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="*">×</button>
+
+              <button class="calc__tecla" type="button" data-calc-tecla="4">4</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="5">5</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="6">6</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="-">−</button>
+
+              <button class="calc__tecla" type="button" data-calc-tecla="1">1</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="2">2</button>
+              <button class="calc__tecla" type="button" data-calc-tecla="3">3</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="+">+</button>
+
+              <button class="calc__tecla" type="button" data-calc-tecla="0">0</button>
+              <button class="calc__tecla" type="button" data-calc-tecla=",">,</button>
+              <button class="calc__tecla calc__tecla--op" type="button" data-calc-tecla="apagar">⌫</button>
+              <button class="calc__tecla calc__tecla--igual" type="button" data-calc-tecla="igual">=</button>
+            </div>
+
+            <div class="calc__acoes">
+              <button class="calc__acao" type="button" data-calc-acao="fechar">Cancelar</button>
+              <button class="calc__acao calc__aplicar" type="button" data-calc-acao="aplicar">Usar valor</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>`;
 
   const hospede = document.createElement('div');
   hospede.innerHTML = html;
   document.body.appendChild(hospede.firstElementChild);
+}
+
+/* ==== calculadora do valor ==== */
+
+const calc = {
+  aberto: false,
+  expr: ''
+};
+
+const OPERADORES = ['+', '-', '*', '/', '%'];
+
+function calcPainel() {
+  return el('calc-valor');
+}
+
+// Avaliador próprio: sem eval, aceita + - * / % e parênteses.
+function calcAvaliar(expr) {
+  const s = String(expr || '').replace(/\s+/g, '').replace(/,/g, '.');
+  if (!s) return 0;
+
+  let i = 0;
+
+  function falhar() {
+    throw new Error('Expressão inválida');
+  }
+
+  function numero() {
+    const ini = i;
+    while (i < s.length && /[0-9.]/.test(s[i])) i += 1;
+    if (ini === i) falhar();
+    const n = Number(s.slice(ini, i));
+    if (!Number.isFinite(n)) falhar();
+    return n;
+  }
+
+  function fator() {
+    if (s[i] === '-') { i += 1; return -fator(); }
+    if (s[i] === '+') { i += 1; return fator(); }
+    if (s[i] === '(') {
+      i += 1;
+      const v = soma();
+      if (s[i] !== ')') falhar();
+      i += 1;
+      return v;
+    }
+    return numero();
+  }
+
+  function termo() {
+    let v = fator();
+    while (i < s.length && (s[i] === '*' || s[i] === '/' || s[i] === '%')) {
+      const op = s[i];
+      i += 1;
+      const d = fator();
+      if (op === '*') v *= d;
+      else if (op === '/') {
+        if (d === 0) falhar();
+        v /= d;
+      } else {
+        v = (v * d) / 100;
+      }
+    }
+    return v;
+  }
+
+  function soma() {
+    let v = termo();
+    while (i < s.length && (s[i] === '+' || s[i] === '-')) {
+      const op = s[i];
+      i += 1;
+      const d = termo();
+      v = op === '+' ? v + d : v - d;
+    }
+    return v;
+  }
+
+  const r = soma();
+  if (i !== s.length) falhar();
+  return Math.round(r * 100) / 100;
+}
+
+function calcAtualizar() {
+  const painel = calcPainel();
+  if (!painel) return;
+
+  const exp = painel.querySelector('[data-calc-expressao]');
+  const res = painel.querySelector('[data-calc-resultado]');
+
+  if (exp) exp.textContent = calc.expr || '0';
+
+  let previa = 0;
+  let ok = true;
+
+  try {
+    previa = calcAvaliar(calc.expr);
+  } catch (e) {
+    ok = false;
+  }
+
+  if (res) {
+    res.textContent = ok ? '= ' + brl(previa) : '= —';
+    res.setAttribute('data-erro', ok ? '0' : '1');
+  }
+}
+
+function calcTecla(tecla) {
+  if (tecla === 'limpar') {
+    calc.expr = '';
+    calcAtualizar();
+    return;
+  }
+
+  if (tecla === 'apagar') {
+    calc.expr = calc.expr.slice(0, -1);
+    calcAtualizar();
+    return;
+  }
+
+  if (tecla === 'igual') {
+    calcIgual();
+    return;
+  }
+
+  if (tecla === ',') {
+    const partes = calc.expr.split(/[+\-*/%()]/);
+    const ultimo = partes[partes.length - 1] || '';
+    if (ultimo.includes(',')) return;
+    calc.expr += ultimo ? ',' : '0,';
+    calcAtualizar();
+    return;
+  }
+
+  if (OPERADORES.includes(tecla)) {
+    if (!calc.expr) {
+      if (tecla !== '-') return;
+      calc.expr = '-';
+      calcAtualizar();
+      return;
+    }
+    if (OPERADORES.includes(calc.expr.slice(-1))) {
+      calc.expr = calc.expr.slice(0, -1) + tecla;
+      calcAtualizar();
+      return;
+    }
+  }
+
+  calc.expr += tecla;
+  calcAtualizar();
+}
+
+// "=" calcula e mantém o painel aberto, para continuar a conta.
+function calcIgual() {
+  let valor = 0;
+
+  try {
+    valor = calcAvaliar(calc.expr);
+  } catch (e) {
+    mostrarErro('Não foi possível calcular essa expressão.');
+    return;
+  }
+
+  mostrarErro('');
+  calc.expr = valor.toFixed(2).replace('.', ',');
+  calcAtualizar();
+
+  const alvo = campo('valor');
+  if (alvo) alvo.value = textoNumero(valor);
+
+  distribuirIgual();
+  sincronizarTotal();
+  resumoRateio();
+}
+
+// Aplica no campo e fecha.
+function calcAplicar() {
+  let valor = 0;
+
+  try {
+    valor = calcAvaliar(calc.expr);
+  } catch (e) {
+    valor = 0;
+  }
+
+  if (!(valor > 0)) {
+    mostrarErro('O resultado da calculadora precisa ser maior que zero.');
+    return;
+  }
+
+  mostrarErro('');
+
+  const alvo = campo('valor');
+  if (alvo) alvo.value = textoNumero(valor);
+
+  fecharCalc();
+
+  distribuirIgual();
+  sincronizarTotal();
+  resumoRateio();
+
+  if (alvo) alvo.focus();
+}
+
+function abrirCalc() {
+  const painel = calcPainel();
+  if (!painel) return;
+
+  const alvo = campo('valor');
+  const atual = alvo ? num(alvo.value) : 0;
+
+  calc.expr = atual > 0 ? atual.toFixed(2).replace('.', ',') : '';
+  calc.aberto = true;
+  painel.hidden = false;
+
+  if (alvo) alvo.readOnly = true;
+
+  calcAtualizar();
+  painel.focus();
+}
+
+function fecharCalc() {
+  const painel = calcPainel();
+  calc.aberto = false;
+  if (painel) painel.hidden = true;
+
+  const alvo = campo('valor');
+  if (alvo) alvo.readOnly = false;
 }
 
 /* ==== conta de destino (só transferência) ==== */
@@ -334,7 +543,7 @@ function removerDestino() {
   if (bloco) bloco.remove();
 }
 
-/* ==== apoio (contas, cartões e pessoas) ==== */
+/* ==== apoio (contas e pessoas) ==== */
 
 function bancosDe(dado) {
   return lista(dado, ['contas', 'bancos', 'itens', 'dados', 'registros', 'rows'])
@@ -347,21 +556,10 @@ function bancosDe(dado) {
     .filter((b) => b.id && b.nome);
 }
 
-function cartoesDe(dado) {
-  return lista(dado, ['cartoes', 'itens', 'dados'])
-    .map((c) => ({
-      id: String(pegar(c, ['id', 'cartao_id'], '') || ''),
-      nome: String(pegar(c, ['nome', 'apelido'], 'Cartão') || 'Cartão'),
-      bandeira: String(pegar(c, ['bandeira'], '') || ''),
-      diaVencimento: num(pegar(c, ['dia_vencimento'], 0))
-    }))
-    .filter((c) => c.id);
-}
-
 function pessoasDe(dado) {
   return lista(dado, ['pessoas', 'membros', 'usuarios', 'itens', 'dados', 'registros', 'rows'])
     .map((p) => ({
-      id: String(pegar(p, ['usuario_id', 'membro_id', 'user_id', 'pessoa_id', 'id', 'uuid'], '') || ''),
+      id: String(pegar(p, ['id', 'usuario_id', 'membro_id', 'user_id', 'uuid'], '') || ''),
       nome: String(pegar(p, ['nome', 'nome_completo', 'full_name', 'name', 'email'], '') || ''),
       avatar: String(pegar(p, ['avatar', 'avatar_url', 'foto', 'foto_url', 'picture'], '') || '')
     }))
@@ -371,21 +569,18 @@ function pessoasDe(dado) {
 async function carregarApoio() {
   if (estado.apoioCarregado) return;
 
-  const [contas, pessoas, eu, cartoes] = await Promise.all([
+  const [contas, pessoas, eu] = await Promise.all([
     contasSaldos().catch(() => null),
     pessoasListar().catch(() => null),
-    usuarioAtual().catch(() => null),
-    cartoesListar().catch(() => null)
+    usuarioAtual().catch(() => null)
   ]);
 
   estado.bancos = bancosDe(contas);
   estado.pessoas = pessoasDe(pessoas);
   estado.eu = eu;
-  estado.cartoes = cartoesDe(cartoes);
   estado.apoioCarregado = true;
 
   pintarBancos();
-  pintarFormas();
 }
 
 function pintarBancos() {
@@ -443,157 +638,6 @@ function sincronizarStatus() {
   if (!alvo.value) alvo.value = 'previsto';
 }
 
-function sincronizarFormaPagamento(selecionada) {
-  const alvo = campo('forma_pagamento');
-  if (!alvo) return;
-
-  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
-  const atual = selecionada === undefined ? alvo.value : selecionada;
-
-  if (tipo === 'transferencia') {
-    alvo.value = 'transferencia';
-    alvo.disabled = true;
-    sincronizarParcelamento();
-    return;
-  }
-
-  alvo.disabled = false;
-  alvo.value = formaPagamentoExiste(atual) ? atual : '';
-  sincronizarParcelamento();
-}
-
-/* ==== parcelamento ==== */
-
-function opcoesParcelas() {
-  const itens = [];
-  for (let i = 1; i <= 24; i += 1) {
-    itens.push('<option value="' + i + '">' + (i === 1 ? 'À vista' : i + 'x') + '</option>');
-  }
-  return itens.join('');
-}
-
-function parcelasAtuais() {
-  return Math.max(1, num(campo('parcelas_total') ? campo('parcelas_total').value : 1) || 1);
-}
-
-function modoParcela() {
-  return parcelasAtuais() > 1 &&
-    (campo('valor_modo') ? campo('valor_modo').value : 'total') === 'parcela';
-}
-
-function totalEfetivo(informado) {
-  return modoParcela() ? reais(centavos(informado) * parcelasAtuais()) : informado;
-}
-
-function blocoParcelamento() {
-  const raiz = el('form-transacao');
-  return raiz ? raiz.querySelector('[data-parcelamento]') : null;
-}
-
-function criarParcelamento() {
-  const raiz = el('form-transacao');
-  const grade = raiz ? raiz.querySelector('.form__grade') : null;
-  if (!grade) return null;
-
-  const existente = grade.querySelector('[data-parcelamento]');
-  if (existente) return existente;
-
-  const bloco = document.createElement('div');
-  bloco.className = 'campo campo--largo parcelamento';
-  bloco.setAttribute('data-parcelamento', '');
-  bloco.innerHTML =
-    '<div class="parcelamento__grade">' +
-      '<label class="campo">' +
-        '<span class="campo__rotulo">Parcelas</span>' +
-        '<select name="parcelas_total">' + opcoesParcelas() + '</select>' +
-      '</label>' +
-      '<label class="campo">' +
-        '<span class="campo__rotulo">Valor informado é</span>' +
-        '<select name="valor_modo">' +
-          '<option value="total">Total da compra</option>' +
-          '<option value="parcela">Valor da parcela</option>' +
-        '</select>' +
-      '</label>' +
-      '<label class="campo" data-venc-campo hidden>' +
-        '<span class="campo__rotulo">1º vencimento</span>' +
-        '<input type="date" name="data_vencimento">' +
-      '</label>' +
-    '</div>' +
-    '<p class="parcelamento__resumo" data-parcelamento-resumo></p>';
-
-  grade.appendChild(bloco);
-  return bloco;
-}
-
-function sincronizarParcelamento() {
-  const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
-  const forma = campo('forma_pagamento') ? campo('forma_pagamento').value : '';
-  const cartao = cartaoPorChave(forma);
-  const credito = forma === 'credito' || Boolean(cartao);
-  const deveMostrar = tipo === 'despesa' && credito;
-
-  if (!deveMostrar) {
-    const bloco = blocoParcelamento();
-    if (bloco) bloco.remove();
-    return;
-  }
-
-  const bloco = criarParcelamento();
-  if (!bloco) return;
-
-  const venc = bloco.querySelector('[data-venc-campo]');
-  if (venc) venc.hidden = Boolean(cartao);
-
-  const inputVenc = campo('data_vencimento');
-  if (inputVenc && !inputVenc.value) {
-    inputVenc.value = campo('data') && campo('data').value ? campo('data').value : hojeISO();
-  }
-
-  const selParcelas = campo('parcelas_total');
-  const selModo = campo('valor_modo');
-  if (selParcelas) selParcelas.disabled = editando();
-  if (selModo) selModo.disabled = editando();
-
-  resumoParcelamento();
-}
-
-function resumoParcelamento() {
-  const raiz = el('form-transacao');
-  const alvo = raiz ? raiz.querySelector('[data-parcelamento-resumo]') : null;
-  if (!alvo) return;
-
-  const parcelas = parcelasAtuais();
-  const informado = num(campo('valor') ? campo('valor').value : '');
-
-  if (editando() && parcelas > 1) {
-    alvo.textContent = 'Parcela de um lançamento parcelado — a edição altera apenas este registro.';
-    alvo.className = 'parcelamento__resumo';
-    return;
-  }
-
-  if (informado <= 0) {
-    alvo.textContent = 'Informe o valor para ver o resumo das parcelas.';
-    alvo.className = 'parcelamento__resumo';
-    return;
-  }
-
-  const total = totalEfetivo(informado);
-  const centTotal = centavos(total);
-  const base = Math.floor(centTotal / parcelas);
-  const resto = centTotal - base * parcelas;
-
-  if (parcelas <= 1) {
-    alvo.textContent = 'À vista: ' + brl(total) + '.';
-    alvo.className = 'parcelamento__resumo parcelamento__resumo--ok';
-    return;
-  }
-
-  alvo.textContent = parcelas + 'x de ' + brl(reais(base)) +
-    (resto > 0 ? ' (1ª de ' + brl(reais(base + resto)) + ')' : '') +
-    ' — total ' + brl(total) + '.';
-  alvo.className = 'parcelamento__resumo parcelamento__resumo--ok';
-}
-
 function sincronizarTipo() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
 
@@ -601,7 +645,6 @@ function sincronizarTipo() {
   else removerDestino();
 
   sincronizarStatus();
-  sincronizarFormaPagamento();
 }
 
 /* ==== rateio ==== */
@@ -616,7 +659,7 @@ function somaRateio() {
 
 function totalAtual() {
   const direto = num(campo('valor') ? campo('valor').value : '');
-  if (direto > 0) return totalEfetivo(direto);
+  if (direto > 0) return direto;
   return somaRateio();
 }
 
@@ -627,7 +670,6 @@ function definirTotal(valor) {
 }
 
 function sincronizarTotal() {
-  if (modoParcela()) return;
   const soma = somaRateio();
   if (soma > 0) definirTotal(soma);
 }
@@ -799,15 +841,12 @@ function mesclar(item, completo) {
   return {
     id: base.id,
     tipo: String(pegar(completo, ['tipo'], base.tipo) || 'despesa'),
-    data: String(pegar(completo, ['data', 'data_ref', 'dia', 'data_transacao'], base.data) || '').slice(0, 10),
+    data: String(pegar(completo, ['data', 'data_ref', 'dia'], base.data) || '').slice(0, 10),
     valor: num(pegar(completo, ['valor', 'valor_total', 'total'], base.valor)),
     descricao: String(pegar(completo, ['descricao', 'historico', 'observacao'], base.descricao) || ''),
     categoria: String(pegar(completo, ['categoria', 'categoria_text'], base.categoria) || ''),
     subcategoria: String(pegar(completo, ['subcategoria', 'subcategoria_text'], base.subcategoria) || ''),
     status: String(pegar(completo, ['status', 'situacao'], base.status) || 'previsto'),
-    forma_pagamento: String(pegar(completo, ['forma_pagamento', 'forma_pgto'], base.forma_pagamento) || ''),
-    cartao_id: String(pegar(completo, ['cartao_id'], '') || ''),
-    parcelas_total: num(pegar(completo, ['parcelas_total', 'parcelas'], 1)) || 1,
     banco: base.banco || {
       id: String(pegar(completo, ['banco_id', 'conta_id'], '') || ''),
       nome: ''
@@ -855,24 +894,11 @@ function preencherCampos(fonte) {
       : (item.status || 'previsto');
   }
 
-  const forma = item.cartao_id
-    ? PREFIXO_CARTAO + String(item.cartao_id)
-    : (item.forma_pagamento || '');
-
-  sincronizarFormaPagamento(forma);
-
-  if (campo('parcelas_total')) campo('parcelas_total').value = String(item.parcelas_total || 1);
-  if (campo('valor_modo')) campo('valor_modo').value = 'total';
-  sincronizarParcelamento();
-
   const divisoes = Array.isArray(item.responsaveis) ? item.responsaveis : [];
   const total = num(item.valor);
 
   estado.rateio = estado.pessoas.map((p) => {
-    const achou = divisoes.find((d) => String(d.id) === String(p.id)) ||
-      divisoes.find((d) => d.nome && p.nome &&
-        normalizarNome(d.nome) === normalizarNome(p.nome));
-
+    const achou = divisoes.find((d) => String(d.id) === String(p.id));
     return {
       id: p.id,
       nome: p.nome,
@@ -882,12 +908,12 @@ function preencherCampos(fonte) {
     };
   });
 
-  // Nenhum rateio reconhecido: aplica a regra do novo lançamento — você
-  // marcado com o valor cheio — em vez de deixar a lista toda desmarcada.
-  if (!estado.rateio.some((r) => r.ativo)) {
+  if (!divisoes.length && estado.rateio.length) {
     const eu = estado.eu && estado.eu.id ? String(estado.eu.id) : '';
     let alvo = estado.rateio.find((r) => r.id === eu);
+
     if (!alvo && estado.rateio.length === 1) alvo = estado.rateio[0];
+
     if (alvo) {
       alvo.ativo = true;
       alvo.valor = total;
@@ -895,12 +921,6 @@ function preencherCampos(fonte) {
       distribuirIgual();
       return;
     }
-  }
-
-  // Responsável único com valor zerado no banco recebe o total.
-  const unico = estado.rateio.filter((r) => r.ativo);
-  if (unico.length === 1 && !(num(unico[0].valor) > 0) && total > 0) {
-    unico[0].valor = total;
   }
 
   pintarRateio();
@@ -911,71 +931,25 @@ function preencherCampos(fonte) {
 function coletar() {
   const tipo = campo('tipo') ? campo('tipo').value : 'despesa';
   const transferencia = tipo === 'transferencia';
-  const edicao = editando();
 
   const doCampo = num(campo('valor') ? campo('valor').value : '');
   const daSoma = somaRateio();
-  const informado = reais(centavos(doCampo > 0 ? doCampo : daSoma));
-
-  const data = campo('data') && campo('data').value ? campo('data').value : hojeISO();
-
-  const categoria = !transferencia && campo('categoria') && campo('categoria').value
-    ? campo('categoria').value
-    : null;
-
-  const subcategoria = !transferencia && campo('subcategoria') && campo('subcategoria').value
-    ? campo('subcategoria').value
-    : null;
-
-  const bancoId = campo('banco') && campo('banco').value ? Number(campo('banco').value) : null;
-
-  const formaBruta = transferencia
-    ? 'transferencia'
-    : (campo('forma_pagamento') && campo('forma_pagamento').value
-      ? campo('forma_pagamento').value
-      : null);
-
-  const cartao = cartaoPorChave(formaBruta);
-  const formaPagamento = cartao ? 'credito' : formaBruta;
-
-  const parcelas = edicao
-    ? Math.max(1, num(estado.item && estado.item.parcelas_total) || 1)
-    : (cartao || formaPagamento === 'credito' ? parcelasAtuais() : 1);
-
-  const modo = !edicao && parcelas > 1 && campo('valor_modo')
-    ? campo('valor_modo').value
-    : 'total';
-
-  const venc = campo('data_vencimento') && campo('data_vencimento').value
-    ? campo('data_vencimento').value
-    : null;
-
-  const valor = !edicao && parcelas > 1 && modo === 'parcela'
-    ? reais(centavos(informado) * parcelas)
-    : informado;
+  const valor = reais(centavos(doCampo > 0 ? doCampo : daSoma));
 
   const dados = {
     tipo,
-    data,
-    data_transacao: data,
+    data: campo('data') ? campo('data').value : hojeISO(),
     valor,
-    valor_total: valor,
     descricao: campo('descricao') ? campo('descricao').value.trim() : '',
-    categoria,
-    categoria_text: categoria,
-    subcategoria,
-    subcategoria_text: subcategoria,
-    banco_id: bancoId,
-    forma_pagamento: formaPagamento,
-    status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto'),
-    parcelas_total: parcelas,
-    // valor já é o total efetivo (parcela × parcelas quando modo = 'parcela'),
-    // então a RPC não deve multiplicar de novo.
-    valor_modo: 'total'
+    categoria: !transferencia && campo('categoria') && campo('categoria').value
+      ? campo('categoria').value
+      : null,
+    subcategoria: !transferencia && campo('subcategoria') && campo('subcategoria').value
+      ? campo('subcategoria').value
+      : null,
+    banco_id: campo('banco') && campo('banco').value ? Number(campo('banco').value) : null,
+    status: transferencia ? 'realizado' : (campo('status') ? campo('status').value : 'previsto')
   };
-
-  if (cartao) dados.cartao_id = Number(cartao.id);
-  if (venc && !cartao) dados.data_vencimento = venc;
 
   if (transferencia) {
     dados.banco_destino_id = campo('banco_destino') && campo('banco_destino').value
@@ -986,7 +960,7 @@ function coletar() {
   const ativos = ativosRateio();
   if (ativos.length) {
     dados.divisoes = ativos.map((r) => ({
-      usuario_id: Number(r.id),
+      usuario_id: r.id,
       valor: reais(centavos(r.valor))
     }));
   }
@@ -998,7 +972,7 @@ function validar(dados) {
   if (!dados.data) return 'Informe a data do lançamento.';
   if (!(dados.valor > 0)) return 'Informe um valor maior que zero no campo Valor.';
   if (!dados.descricao) return 'Informe uma descrição para o lançamento.';
-  if (!dados.banco_id && !dados.cartao_id) return 'Selecione a conta do lançamento.';
+  if (!dados.banco_id) return 'Selecione a conta do lançamento.';
 
   if (dados.tipo === 'transferencia') {
     if (!dados.banco_destino_id) return 'Selecione a conta de destino.';
@@ -1041,7 +1015,7 @@ async function enviar(ev) {
 
   const dados = coletar();
 
-  if (dados.valor > 0 && !modoParcela()) definirTotal(dados.valor);
+  if (dados.valor > 0) definirTotal(dados.valor);
 
   const problema = validar(dados);
 
@@ -1060,9 +1034,7 @@ async function enviar(ev) {
   console.info('[lançamento] enviando', dados);
 
   try {
-    const retorno = !id && dados.parcelas_total > 1
-      ? await transacaoSalvarParcelada(id, dados)
-      : await transacaoSalvar(id, dados);
+    const retorno = await transacaoSalvar(id, dados);
 
     if (retorno && typeof retorno === 'object' && !Array.isArray(retorno)) {
       const falha = retorno.erro || retorno.error || retorno.message;
@@ -1086,6 +1058,8 @@ async function enviar(ev) {
 export function fecharFormulario() {
   const raiz = el('form-transacao');
   if (!raiz) return;
+
+  fecharCalc();
 
   raiz.hidden = true;
   document.body.classList.remove('sem-rolagem');
@@ -1145,6 +1119,29 @@ function ligar() {
   raiz.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
+
+    const tecla = alvo.closest('[data-calc-tecla]');
+    if (tecla) {
+      ev.preventDefault();
+      calcTecla(tecla.getAttribute('data-calc-tecla'));
+      return;
+    }
+
+    const acaoCalc = alvo.closest('[data-calc-acao]');
+    if (acaoCalc) {
+      ev.preventDefault();
+      const acao = acaoCalc.getAttribute('data-calc-acao');
+      if (acao === 'fechar') fecharCalc();
+      else if (acao === 'aplicar') calcAplicar();
+      return;
+    }
+
+    if (alvo.closest('[data-calc-abrir]')) {
+      ev.preventDefault();
+      abrirCalc();
+      return;
+    }
+
     if (alvo.closest('[data-fechar]')) {
       ev.preventDefault();
       fecharFormulario();
@@ -1164,21 +1161,11 @@ function ligar() {
       return;
     }
 
-    if (alvo.name === 'forma_pagamento') { sincronizarParcelamento(); return; }
-
-    if (alvo.name === 'parcelas_total' || alvo.name === 'valor_modo') {
-      sincronizarParcelamento();
-      distribuirIgual();
-      resumoParcelamento();
-      return;
-    }
-
     if (alvo.name === 'categoria') { sincronizarSubcategorias(''); return; }
 
     if (alvo.name === 'valor') {
       distribuirIgual();
       sincronizarTotal();
-      resumoParcelamento();
       return;
     }
 
@@ -1203,7 +1190,7 @@ function ligar() {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    if (alvo.name === 'valor') { distribuirIgual(); resumoParcelamento(); return; }
+    if (alvo.name === 'valor') { distribuirIgual(); return; }
 
     const idValor = alvo.getAttribute('data-rateio-valor');
     if (idValor) {
@@ -1246,6 +1233,46 @@ function ligar() {
       if (reg) alvo.value = textoNumero(percentualDe(reg));
     }
   });
+
+  // Teclado do dispositivo dentro da calculadora. Em fase de captura para
+  // que o Escape feche só a calculadora, e não o formulário inteiro.
+  document.addEventListener('keydown', (ev) => {
+    if (!calc.aberto) return;
+
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (alvo && /^(INPUT|SELECT|TEXTAREA)$/.test(alvo.tagName) && alvo.name !== 'valor') return;
+
+    const k = ev.key;
+    let tecla = null;
+
+    if (/^[0-9]$/.test(k)) tecla = k;
+    else if (k === ',' || k === '.') tecla = ',';
+    else if (k === '+') tecla = '+';
+    else if (k === '-') tecla = '-';
+    else if (k === '*' || k === 'x' || k === 'X') tecla = '*';
+    else if (k === '/') tecla = '/';
+    else if (k === '%') tecla = '%';
+    else if (k === '(' || k === ')') tecla = k;
+    else if (k === 'Backspace') tecla = 'apagar';
+    else if (k === 'Delete') tecla = 'limpar';
+    else if (k === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      fecharCalc();
+      return;
+    } else if (k === 'Enter') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      calcAplicar();
+      return;
+    }
+
+    if (!tecla) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+    calcTecla(tecla);
+  }, true);
 
   document.addEventListener('keydown', (ev) => {
     const aberto = el('form-transacao');
