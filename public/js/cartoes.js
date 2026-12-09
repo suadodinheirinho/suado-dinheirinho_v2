@@ -543,6 +543,19 @@ async function salvar(form) {
 
     if (cartaoId) {
       try {
+    if (id) {
+      try {
+        await cartaoCiclosCongelar(id);
+      } catch (e) {
+        /* sem congelamento o cartão ainda salva; ciclos fechados podem deslocar */
+      }
+    }
+
+    const salvo = await cartaoSalvar(id || null, payload);
+    const cartaoId = id || String(pegar(salvo, ['id', 'cartao_id'], '') || '');
+
+    if (cartaoId) {
+      try {
         await cartaoRemaperarPagamentos(cartaoId);
       } catch (e) {
         /* o cartão já foi salvo; o remapeamento pode ser refeito depois */
