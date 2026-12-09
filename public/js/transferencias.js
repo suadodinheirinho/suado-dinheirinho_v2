@@ -2210,10 +2210,6 @@ function modalShell() {
     b.addEventListener('click', fecharDetalhe);
   });
 
-  el.querySelectorAll('[data-fechar-transf]').forEach((b) => {
-    b.addEventListener('click', fecharDetalhe);
-  });
-
   el.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
@@ -2245,13 +2241,6 @@ export function fecharDetalhe() {
 
 function acharItem(id) {
   return estado.linhas.find((i) => i.id === id) || estado.itens.find((i) => i.id === id) || null;
-}
-
-async function abrirDetalhe(id) {
-  const t = acharItem(id);
-  if (!t) return;
-
-  await abrirDetalheDe(t, null);
 }
 
 async function abrirDetalhe(id) {
