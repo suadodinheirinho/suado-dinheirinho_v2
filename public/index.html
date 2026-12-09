@@ -44,7 +44,7 @@
       <div class="topo__interno">
         <a class="marca" href="#dashboard">Suado <span>Dinheirinho</span></a>
 
-        <button class="casa" id="btn-casa" type="button" title="Editar nome da casa">
+        <button class="casa" id="btn-casa" type="button" title="Configurações da casa">
           <span class="casa__rotulo">Casa</span>
           <span class="casa__nome" id="casa-nome">—</span>
           <svg class="casa__lapis" viewBox="0 0 24 24" aria-hidden="true">
@@ -138,6 +138,18 @@
       var toastEl = document.getElementById('toast');
       var toastTimer = null;
 
+      /* O token do convite é guardado antes de qualquer redirecionamento:
+         o redirectTo do OAuth é a origem sem query string, então o parâmetro
+         se perderia no retorno do Google. */
+      (function () {
+        try {
+          var token = new URLSearchParams(window.location.search).get('convite');
+          if (token) localStorage.setItem('convite_pendente', token);
+        } catch (e) {
+          console.warn('[convite]', e);
+        }
+      })();
+
       function toast(mensagem) {
         toastEl.textContent = mensagem;
         toastEl.dataset.visivel = 'true';
@@ -169,6 +181,7 @@
         var supa;
         var resumo;
         var pagamentos;
+        var casa = null;
 
         try {
           auth = await import('./js/auth.js');
@@ -220,26 +233,13 @@
           }
         }
 
-        document.getElementById('btn-casa').addEventListener('click', async function () {
-          var el = document.getElementById('casa-nome');
-          var atual = el.textContent.trim();
-          var resposta = window.prompt('Nome da casa (3 a 50 caracteres):', atual === '—' ? '' : atual);
-          if (resposta === null) return;
-
-          var nome = resposta.trim();
-          if (nome.length < 3 || nome.length > 50) {
-            toast('O nome da casa deve ter entre 3 e 50 caracteres.');
+        /* ---- Configurações da casa ---- */
+        document.getElementById('btn-casa').addEventListener('click', function () {
+          if (!casa) {
+            toast('O módulo da casa ainda não carregou.');
             return;
           }
-
-          try {
-            var r = await sb.rpc('app_atualizar_casa_nome', { p_nome: nome });
-            if (r.error) throw r.error;
-            el.textContent = nome;
-            toast('Nome da casa atualizado.');
-          } catch (e) {
-            toast('Não foi possível salvar: ' + e.message);
-          }
+          casa.abrirCasa();
         });
 
         /* ---- Boot ---- */
@@ -266,7 +266,22 @@
             console.warn(e);
           }
 
+          try {
+            casa = await import('./js/casa.js');
+          } catch (e) {
+            console.warn('casa.js:', e);
+          }
+
           await carregarCasa();
+
+          if (casa) {
+            try {
+              var entrada = await casa.consumirConvitePendente();
+              if (entrada && entrada.ok) await carregarCasa();
+            } catch (e) {
+              console.warn('[convite]', e);
+            }
+          }
 
           try {
             pagamentos = await import('./js/pagamentos.js');

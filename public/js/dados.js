@@ -252,3 +252,25 @@ export async function usuarioAtual() {
 
 export const casaNome = () => chamar('app_casa_nome');
 export const atualizarCasaNome = (nome) => chamar('app_atualizar_casa_nome', { p_nome: nome });
+
+export const casaDetalhe = () => chamar('app_casa_detalhe');
+
+export const casaRenomear = (nome) =>
+  chamar('app_casa_renomear', { p_nome: String(nome || '') });
+
+export const casaConviteCriar = (dias = 7) =>
+  chamar('app_casa_convite_criar', { p_dias: Number(dias) || 7 });
+
+export const casaConviteRevogar = (id) =>
+  chamar('app_casa_convite_revogar', { p_id: Number(id) });
+
+export const casaMembroRemover = (usuarioId) =>
+  chamar('app_casa_membro_remover', { p_usuario_id: Number(usuarioId) });
+
+export const casaSair = () => chamar('app_casa_sair');
+
+export const casaEntrarPorConvite = (token, forcar = false) =>
+  chamar('app_casa_entrar_por_convite', {
+    p_token: String(token || ''),
+    p_forcar: Boolean(forcar)
+  });
