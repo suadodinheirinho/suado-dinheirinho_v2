@@ -694,7 +694,8 @@ function contaDoPagamento(p) {
 // A data do pagamento chega com nomes diferentes conforme a versão da RPC.
 const CHAVES_DATA_PAGAMENTO = [
   'data_pagamento', 'data_pago', 'pago_em', 'data', 'data_hora',
-  'criado_em', 'created_at', 'data_registro', 'registrado_em', 'momento'
+  'criado_em', 'created_at', 'data_registro', 'registrado_em', 'momento',
+  'em'
 ];
 
 function dataDoPagamento(p) {
