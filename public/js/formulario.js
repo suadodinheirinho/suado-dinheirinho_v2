@@ -1,6 +1,10 @@
 // public/js/formulario.js
 // Formulário de lançamento em pop-up, usado no web e no mobile.
 // Monta o próprio markup, consome dados.js (RPCs) e presets.js (categorias e bancos).
+// O markup usa as classes já definidas em web.css e mobile.css:
+// form__grade, campo__rotulo, form__rodape, form__acoes, form-btn,
+// rateio__cabeca, rateio__lista, rateio__check, rateio__quem, rateio__campos,
+// rateio__campo, rateio__prefixo e conta-avatar.
 
 import {
   transacaoSalvar,
@@ -309,6 +313,9 @@ function percentualDe(reg) {
 
 function sincronizarInputsRateio() {
   estado.rateio.forEach((r) => {
+    const linha = document.querySelector('[data-pessoa="' + r.id + '"]');
+    if (linha) linha.dataset.ativo = r.marcado ? '1' : '0';
+
     const chk = document.querySelector('[data-rateio-marcar="' + r.id + '"]');
     if (chk) chk.checked = r.marcado;
 
@@ -337,13 +344,16 @@ function sincronizarTotal() {
   if (!marcados.length) {
     alvo.textContent = 'Marque ao menos um responsável.';
     alvo.classList.remove('rateio__resumo--ok');
+    alvo.classList.add('rateio__resumo--alerta');
     return;
   }
 
   const dif = valor - soma;
   alvo.textContent = marcados.length + ' responsável(is) · ' + brl(reais(soma)) +
     (dif === 0 ? ' · fecha com o valor' : ' · diferença de ' + brl(reais(dif)));
+
   alvo.classList.toggle('rateio__resumo--ok', dif === 0);
+  alvo.classList.toggle('rateio__resumo--alerta', dif !== 0);
 }
 
 function resumoRateio() {
@@ -378,6 +388,18 @@ function aplicarPercentual(id, texto) {
   reg.valor = Math.round((total * pct) / 100);
 }
 
+function avatarRateioHtml(p) {
+  if (p.avatar) {
+    return '<span class="conta-avatar conta-avatar--pessoa">' +
+      '<img class="conta-avatar__img" src="' + esc(p.avatar) + '" alt="">' +
+      '</span>';
+  }
+
+  return '<span class="conta-avatar conta-avatar--pessoa">' +
+    '<span class="conta-avatar__letra">' + esc(iniciaisDe(p.nome)) + '</span>' +
+    '</span>';
+}
+
 function montarRateio() {
   const alvo = el('ft-rateio');
   if (!alvo) return;
@@ -387,30 +409,45 @@ function montarRateio() {
     return;
   }
 
-  alvo.innerHTML = estado.pessoas.map((p) => {
+  const linhas = estado.pessoas.map((p) => {
     const id = String(p.id);
     const reg = estado.rateio.find((r) => r.id === id);
     const marcado = reg ? reg.marcado : false;
-    const avatar = p.avatar
-      ? '<img src="' + esc(p.avatar) + '" alt="">'
-      : esc(iniciaisDe(p.nome));
+    const valor = reg ? reg.valor : 0;
 
-    return '<div class="rateio__linha" data-pessoa="' + esc(id) + '">' +
-      '<label class="rateio__pessoa">' +
-        '<input type="checkbox" data-rateio-marcar="' + esc(id) + '"' + (marcado ? ' checked' : '') + '>' +
-        '<span class="rateio__avatar">' + avatar + '</span>' +
+    return '<div class="rateio__linha" data-pessoa="' + esc(id) + '" data-ativo="' + (marcado ? '1' : '0') + '">' +
+      '<input class="rateio__check" type="checkbox" data-rateio-marcar="' + esc(id) + '"' +
+        (marcado ? ' checked' : '') + '>' +
+      '<label class="rateio__quem">' +
+        avatarRateioHtml(p) +
         '<span class="rateio__nome">' + esc(p.nome || 'Sem nome') + '</span>' +
       '</label>' +
-      '<input class="rateio__valor" type="text" inputmode="decimal" autocomplete="off"' +
-        ' data-rateio-valor="' + esc(id) + '"' +
-        ' value="' + (marcado ? textoNumero(reais(reg.valor)) : '') + '"' +
-        (marcado ? '' : ' disabled') + '>' +
-      '<input class="rateio__pct" type="text" inputmode="decimal" autocomplete="off"' +
-        ' data-rateio-pct="' + esc(id) + '"' +
-        ' value="' + (marcado ? textoNumero(percentualDe(reg)) : '') + '"' +
-        (marcado ? '' : ' disabled') + '>' +
+      '<div class="rateio__campos">' +
+        '<label class="rateio__campo">' +
+          '<span class="rateio__prefixo">R$</span>' +
+          '<input class="rateio__valor" type="text" inputmode="decimal" autocomplete="off"' +
+            ' data-rateio-valor="' + esc(id) + '"' +
+            ' value="' + (marcado ? textoNumero(reais(valor)) : '') + '"' +
+            (marcado ? '' : ' disabled') + '>' +
+        '</label>' +
+        '<label class="rateio__campo">' +
+          '<input class="rateio__pct" type="text" inputmode="decimal" autocomplete="off"' +
+            ' data-rateio-pct="' + esc(id) + '"' +
+            ' value="' + (marcado ? textoNumero(percentualDe(reg || { valor: 0 })) : '') + '"' +
+            (marcado ? '' : ' disabled') + '>' +
+          '<span class="rateio__prefixo">%</span>' +
+        '</label>' +
+      '</div>' +
     '</div>';
   }).join('');
+
+  alvo.innerHTML =
+    '<div class="rateio__cabeca">' +
+      '<span class="rateio__titulo">Responsáveis</span>' +
+      '<span class="rateio__dica">Marque quem divide este lançamento e ajuste o valor de cada um.</span>' +
+    '</div>' +
+    '<div class="rateio__lista">' + linhas + '</div>' +
+    '<p class="rateio__resumo" id="ft-rateio-resumo"></p>';
 
   resumoRateio();
 }
@@ -433,9 +470,9 @@ function montar() {
         </header>
 
         <form class="form-transacao" novalidate>
-          <div class="form-transacao__corpo">
+          <div class="form__grade">
             <div class="campo">
-              <label for="ft-tipo">Tipo</label>
+              <label class="campo__rotulo" for="ft-tipo">Tipo</label>
               <select id="ft-tipo" name="tipo">
                 <option value="despesa">Despesa</option>
                 <option value="receita">Receita</option>
@@ -443,86 +480,82 @@ function montar() {
             </div>
 
             <div class="campo">
-              <label for="ft-data">Data</label>
+              <label class="campo__rotulo" for="ft-data">Data</label>
               <input id="ft-data" name="data" type="date" required>
             </div>
 
             <div class="campo campo--largo">
-              <label for="ft-descricao">Descrição</label>
+              <label class="campo__rotulo" for="ft-descricao">Descrição</label>
               <input id="ft-descricao" name="descricao" type="text" maxlength="120"
                      autocomplete="off" placeholder="Ex.: Mercado do mês">
             </div>
 
             <div class="campo">
-              <label for="ft-valor">Valor</label>
+              <label class="campo__rotulo" for="ft-valor">Valor</label>
               <input id="ft-valor" name="valor" type="text" inputmode="decimal"
                      autocomplete="off" placeholder="0,00">
             </div>
 
             <div class="campo">
-              <label for="ft-forma">Forma de pagamento</label>
+              <label class="campo__rotulo" for="ft-forma">Forma de pagamento</label>
               <select id="ft-forma" name="forma_pagamento"></select>
             </div>
 
             <div class="campo">
-              <label for="ft-banco">Conta</label>
+              <label class="campo__rotulo" for="ft-banco">Conta</label>
               <select id="ft-banco" name="banco_id"></select>
               <p class="campo__ajuda" id="ft-banco-ajuda" hidden>Opcional: a compra vai para a fatura do cartão.</p>
             </div>
 
             <div class="campo">
-              <label for="ft-categoria">Categoria</label>
+              <label class="campo__rotulo" for="ft-categoria">Categoria</label>
               <select id="ft-categoria" name="categoria"></select>
             </div>
 
             <div class="campo">
-              <label for="ft-subcategoria">Subcategoria</label>
+              <label class="campo__rotulo" for="ft-subcategoria">Subcategoria</label>
               <select id="ft-subcategoria" name="subcategoria"></select>
             </div>
 
             <div class="campo">
-              <label for="ft-status">Status</label>
+              <label class="campo__rotulo" for="ft-status">Status</label>
               <select id="ft-status" name="status">
                 <option value="pago">Pago</option>
                 <option value="previsto">Previsto</option>
               </select>
             </div>
-
-            <div class="parcelamento" id="ft-parcelamento" hidden>
-              <div class="parcelamento__grade">
-                <div class="campo">
-                  <label for="ft-parcelas">Parcelas</label>
-                  <select id="ft-parcelas" name="parcelas_total"></select>
-                </div>
-                <div class="campo">
-                  <label for="ft-modo">Valor informado é</label>
-                  <select id="ft-modo" name="valor_modo">
-                    <option value="total">Valor total</option>
-                    <option value="parcela">Valor da parcela</option>
-                  </select>
-                </div>
-                <div class="campo">
-                  <label for="ft-primeiro">1º vencimento</label>
-                  <input id="ft-primeiro" name="primeiro_vencimento" type="date">
-                </div>
-              </div>
-              <p class="parcelamento__resumo" id="ft-parcelamento-resumo"></p>
-            </div>
-
-            <div class="campo campo--largo">
-              <label>Responsáveis</label>
-              <div class="rateio" id="ft-rateio"></div>
-              <p class="rateio__resumo" id="ft-rateio-resumo"></p>
-            </div>
           </div>
 
-          <footer class="form-transacao__rodape">
-            <p class="form-transacao__erro" id="ft-erro" hidden></p>
-            <div class="form-transacao__acoes">
-              <button type="button" class="botao botao--fantasma" data-fechar>Cancelar</button>
-              <button type="submit" class="botao botao--primario" id="ft-salvar">Salvar</button>
+          <div class="parcelamento" id="ft-parcelamento" hidden>
+            <div class="parcelamento__grade">
+              <div class="campo">
+                <label class="campo__rotulo" for="ft-parcelas">Parcelas</label>
+                <select id="ft-parcelas" name="parcelas_total"></select>
+              </div>
+              <div class="campo">
+                <label class="campo__rotulo" for="ft-modo">Valor informado é</label>
+                <select id="ft-modo" name="valor_modo">
+                  <option value="total">Valor total</option>
+                  <option value="parcela">Valor da parcela</option>
+                </select>
+              </div>
+              <div class="campo">
+                <label class="campo__rotulo" for="ft-primeiro">1º vencimento</label>
+                <input id="ft-primeiro" name="primeiro_vencimento" type="date">
+              </div>
             </div>
-          </footer>
+            <p class="parcelamento__resumo" id="ft-parcelamento-resumo"></p>
+          </div>
+
+          <div class="rateio" id="ft-rateio"></div>
+
+          <div class="form__rodape">
+            <p class="form__erro" id="ft-erro" hidden></p>
+            <div class="form__acoes">
+              <button type="button" class="form-btn form-btn--fantasma" data-fechar>Cancelar</button>
+              <button type="submit" class="form-btn form-btn--primario" id="ft-salvar">Salvar</button>
+            </div>
+          </div>
         </form>
       </div>
     </div>
@@ -531,6 +564,9 @@ function montar() {
   const host = document.body;
   if (!host) return;
   host.insertAdjacentHTML('beforeend', html);
+
+  const selParcelas = campo('parcelas_total');
+  if (selParcelas) preencherParcelas(selParcelas);
 }
 
 /* ==== abertura e preenchimento ==== */
@@ -677,7 +713,7 @@ export async function abrirFormulario({ item = null, onSalvo = null } = {}) {
   if (!divisoes.length && estado.rateio.length) distribuirIgual();
 
   const primeiro = campo('data');
-  if (!primeiro.value) primeiro.value = hojeISO();
+  if (primeiro && !primeiro.value) primeiro.value = hojeISO();
 
   const foco = campo('descricao');
   if (foco) setTimeout(() => foco.focus(), 40);
