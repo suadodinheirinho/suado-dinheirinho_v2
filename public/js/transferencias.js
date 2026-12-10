@@ -28,9 +28,10 @@
 // dos últimos 24 meses, o cache local de pares já vistos e as opções que o
 // formulario.js montou. Nenhuma fonte sozinha zera a lista, nenhum resultado
 // vazio é cacheado para sempre e o select nunca é apagado quando todas falham.
-// Subcategoria aninhada pertence sempre ao nó pai: o vínculo não é lido de
-// dentro do objeto da subcategoria, porque um categoria_id em formato diferente
-// (nome em vez de id, número em vez de slug) descartava a lista inteira.
+// categorias.json é lido no formato agrupado
+// { receitas: { icon, categorias: { slug: { icon, subcategorias: [...] } } } }:
+// normalizarArvore() desce em "categorias" de cada grupo, usa o slug como id,
+// humaniza o slug para o rótulo e aproveita o "icon" do próprio arquivo.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -46,7 +47,7 @@ import {
   cartaoFaturaDesfazerParcial,
   contasSaldos
 } from './dados.js';
-import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria, subcategoriasDe } from './presets.js';
+import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
 import { abrirFormulario } from './formulario.js';
 import { sb } from './supabase.js';
@@ -103,11 +104,6 @@ function normalizarNome(s) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-// Compara categoria/subcategoria sem depender de acento, caixa, espaço ou "_".
-function chaveCategoria(v) {
-  return normalizarNome(v).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function ehRpcAusente(msg) {
@@ -287,19 +283,6 @@ function chaveCategoria(v) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\s_-]+/g, '')
     .trim();
-}
-
-// Conjunto de chaves de comparação a partir de vários valores. Serve para
-// casar a mesma categoria pelo id e pelo nome ao mesmo tempo.
-function chavesDe() {
-  const out = [];
-
-  for (let i = 0; i < arguments.length; i += 1) {
-    const k = chaveCategoria(arguments[i]);
-    if (k && out.indexOf(k) < 0) out.push(k);
-  }
-
-  return out;
 }
 
 /* ---- cache local de pares categoria → subcategoria ---- */
@@ -1546,11 +1529,6 @@ function atualizarOpcoes() {
   // O <option> não renderiza HTML: o ícone entra no texto da opção.
   const comIcone = (icone, rotulo) => (icone ? icone + ' ' + rotulo : rotulo);
 
-  const rotuloSub = (v) => {
-    const r = rotuloCategoria(v);
-    return r ? r.charAt(0).toUpperCase() + r.slice(1) : r;
-  };
-
   const vistos = (campo) => {
     const out = [];
     estado.itens.forEach((t) => {
@@ -1575,28 +1553,28 @@ function atualizarOpcoes() {
       : null)),
     estado.categoria);
 
-  // A subcategoria vem do categorias.json (fonte da verdade) e é completada
-  // com o que existir nos lançamentos. Sem categoria escolhida a lista fica
-  // vazia e o seletor desabilitado.
+  // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
+  // a lista fica vazia e o seletor desabilitado. A comparação usa
+  // chaveCategoria() para não depender de acento, caixa, espaço ou "_".
   const listaSubs = [];
 
   if (estado.categoria) {
-    subcategoriasDe(estado.categoria).forEach((o) => {
-      if (listaSubs.some((x) => chaveCategoria(x.valor) === chaveCategoria(o.valor))) return;
-      listaSubs.push(o);
-    });
+    const alvo = chaveCategoria(estado.categoria);
 
     estado.itens.forEach((t) => {
       if (!t.subcategoria) return;
-      if (chaveCategoria(t.categoria) !== chaveCategoria(estado.categoria)) return;
-      if (listaSubs.some((x) => chaveCategoria(x.valor) === chaveCategoria(t.subcategoria))) return;
-      listaSubs.push({ valor: t.subcategoria, rotulo: rotuloSub(t.subcategoria) });
+      if (chaveCategoria(t.categoria) !== alvo) return;
+      if (listaSubs.some((o) => chaveCategoria(o.valor) === chaveCategoria(t.subcategoria))) return;
+      listaSubs.push({
+        valor: t.subcategoria,
+        rotulo: comIcone(iconeCategoria(t.subcategoria), rotuloCategoria(t.subcategoria))
+      });
     });
   }
 
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
-  // A subcategoria que não pertence mais à categoria escolhida é descartada
+  // Uma subcategoria que não pertence mais à categoria escolhida é descartada
   // aqui, antes de filtrarTabela(), para não zerar a lista silenciosamente.
   const achado = listaSubs.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.subcategoria));
   const atualSub = achado ? achado.valor : '';
@@ -1642,12 +1620,10 @@ const ROTULO_SEM_SUBCATEGORIA = 'Sem subcategoria';
 const SEL_CAT_FORM = ['[data-form-categoria]', '[data-lanc-categoria-form]', 'select[name="categoria"]', '#form-categoria'];
 const SEL_SUB_FORM = ['[data-form-subcategoria]', '[data-lanc-subcategoria-form]', 'select[name="subcategoria"]', '#form-subcategoria'];
 
-// Chaves aceitas para o id de uma categoria e de uma subcategoria.
+// Chaves aceitas para o id de uma categoria, de uma subcategoria e do vínculo
+// dela com a categoria dona.
 const CHAVES_ID_CAT = ['id', 'categoria_id', 'cat_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
 const CHAVES_ID_SUB = ['id', 'subcategoria_id', 'sub_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
-
-// Usado apenas na lista plana da raiz, onde a subcategoria precisa dizer de
-// quem é filha. Subcategoria aninhada não usa isto: ela já está dentro do nó.
 const CHAVES_PAI = ['categoria_id', 'cat_id', 'pai_id', 'parent_id', 'categoria_pai_id', 'id_categoria', 'categoria'];
 
 function idDe(obj, chaves) {
@@ -1655,20 +1631,14 @@ function idDe(obj, chaves) {
   return escalar(pegar(obj, chaves, ''));
 }
 
-// Localiza um select pelo texto do rótulo. Lê a legenda do campo
-// (.campo__rotulo) e não o label inteiro: o textContent do label inclui o
-// texto de todas as opções do select, o que impedia o casamento exato.
+// Localiza um select pelo texto do rótulo. É a rede de segurança para quando
+// o formulario.js usa um atributo que não está nas listas acima: sem isso o
+// código não achava o campo e a lista nunca era preenchida.
 function acharSelectPorRotulo(raiz, texto) {
   if (!raiz) return null;
 
   const alvo = normalizarNome(texto);
   const labels = Array.from(raiz.querySelectorAll('label'));
-
-  const legenda = (lb) => {
-    const cap = lb.querySelector('.campo__rotulo, .campo__label, .rotulo, span');
-    const txt = cap ? cap.textContent : '';
-    return normalizarNome(txt || lb.textContent);
-  };
 
   const controle = (lb) => {
     const dentro = lb.querySelector('select');
@@ -1683,13 +1653,13 @@ function acharSelectPorRotulo(raiz, texto) {
 
   // Primeiro o rótulo exato, para "Categoria" não casar com "Subcategoria".
   for (let i = 0; i < labels.length; i += 1) {
-    if (legenda(labels[i]) !== alvo) continue;
+    if (normalizarNome(labels[i].textContent) !== alvo) continue;
     const el = controle(labels[i]);
     if (el) return el;
   }
 
   for (let i = 0; i < labels.length; i += 1) {
-    if (legenda(labels[i]).indexOf(alvo) < 0) continue;
+    if (normalizarNome(labels[i].textContent).indexOf(alvo) < 0) continue;
     const el = controle(labels[i]);
     if (el) return el;
   }
@@ -1782,6 +1752,7 @@ function comTrava(fn) {
 let arvoreCategorias = null;
 let arvorePromessa = null;
 let arvoreUltimaTentativa = 0;
+let arvoreAvisada = false;
 
 // Espera entre tentativas quando a árvore vem vazia. Um resultado vazio NUNCA
 // é cacheado para sempre: era isso que congelava a lista em "Sem subcategoria".
@@ -1800,9 +1771,26 @@ function textoDe(v) {
   return '';
 }
 
-// Subcategorias de um nó. O vínculo com a categoria dona é SEMPRE o id do nó
-// pai: ler categoria_id de dentro da subcategoria fazia um valor em formato
-// diferente (nome em vez de id, número em vez de slug) descartar a lista toda.
+// Ícone declarado no próprio nó ("icon" no categorias.json).
+function iconeDe(no) {
+  if (!no || typeof no !== 'object') return '';
+  return String(pegar(no, ['icon', 'icone', 'emoji', 'icone_nome'], '') || '');
+}
+
+// Slug vira rótulo legível: "rendimentos_do_trabalho_assalariado" →
+// "Rendimentos do trabalho assalariado". chaveCategoria() continua casando
+// o rótulo com o slug, então o id segue sendo a chave de comparação.
+function humanizarSlug(chave) {
+  const s = String(chave === null || chave === undefined ? '' : chave)
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// Subcategorias de um nó, já com id e com o id da categoria dona.
 function subcategoriasDe(no, catId) {
   const bruto = pegar(no, [
     'subcategorias', 'subs', 'filhos', 'children', 'itens', 'subcategoria', 'sub'
@@ -1818,7 +1806,9 @@ function subcategoriasDe(no, catId) {
     if (!nome) return;
 
     const id = idDe(s, CHAVES_ID_SUB) || nome;
-    out.push({ id, nome, categoriaId: String(catId || '') });
+    const pai = idDe(s, CHAVES_PAI) || catId || '';
+
+    out.push({ id, nome, categoriaId: String(pai), icone: iconeDe(s) });
   });
 
   return out;
@@ -1830,7 +1820,43 @@ function noDe(no) {
   if (!nome) return null;
 
   const id = idDe(no, CHAVES_ID_CAT) || nome;
-  return { id, nome, subcategorias: subcategoriasDe(no, id) };
+  return { id, nome, icone: iconeDe(no), subcategorias: subcategoriasDe(no, id) };
+}
+
+// Um mapa { slug: { icon, subcategorias: [...] } } vira uma lista de nós.
+// É o formato de categorias.json: cada grupo (receitas/despesas) guarda as
+// categorias dentro de "categorias", com o slug como chave e as subcategorias
+// como lista de textos.
+function categoriasDeMapa(mapa) {
+  const out = [];
+  if (!mapa || typeof mapa !== 'object' || Array.isArray(mapa)) return out;
+
+  Object.keys(mapa).forEach((chave) => {
+    const v = mapa[chave];
+    if (!v) return;
+
+    if (Array.isArray(v)) {
+      const subs = v.map((s) => {
+        const nome = textoDe(s);
+        if (!nome) return null;
+        return { id: idDe(s, CHAVES_ID_SUB) || nome, nome, categoriaId: chave, icone: iconeDe(s) };
+      }).filter(Boolean);
+
+      if (subs.length) {
+        out.push({ id: chave, nome: humanizarSlug(chave), icone: '', subcategorias: subs });
+      }
+      return;
+    }
+
+    if (typeof v === 'object') {
+      const id = idDe(v, CHAVES_ID_CAT) || chave;
+      const nome = textoDe(v) || humanizarSlug(chave);
+      const subs = subcategoriasDe(v, id);
+      if (subs.length) out.push({ id, nome, icone: iconeDe(v), subcategorias: subs });
+    }
+  });
+
+  return out;
 }
 
 // Uma lista plana de subcategorias na raiz é distribuída para a categoria
@@ -1854,15 +1880,17 @@ function distribuirSubs(categorias, raiz) {
     if (!alvo) return;
     if (alvo.subcategorias.some((x) => chaveCategoria(x.nome) === chaveCategoria(nome))) return;
 
-    alvo.subcategorias.push({ id, nome, categoriaId: alvo.id });
+    alvo.subcategorias.push({ id, nome, categoriaId: alvo.id, icone: iconeDe(s) });
   });
 
   return categorias;
 }
 
-// Aceita três formatos:
+// Aceita quatro formatos:
 //   [ { id, nome, subcategorias: [...] }, ... ]
 //   { categorias: [ ... ], subcategorias: [ { categoria_id, ... } ] }
+//   { categorias: { slug: { icon, subcategorias: [...] } } }
+//   { receitas: { icon, categorias: {...} }, despesas: { icon, categorias: {...} } }
 //   { "Alimentação": ["Mercado", ...], "Transporte": { id, nome, subs: [...] } }
 function normalizarArvore(dado) {
   if (!dado) return [];
@@ -1874,33 +1902,53 @@ function normalizarArvore(dado) {
   if (typeof dado !== 'object') return [];
 
   const direto = pegar(dado, ['categorias', 'arvore', 'tree', 'itens', 'dados', 'lista'], null);
+
   if (Array.isArray(direto)) {
     return distribuirSubs(direto.map(noDe).filter(Boolean), dado);
+  }
+
+  // { categorias: { slug: {...} } }
+  if (direto && typeof direto === 'object') {
+    const doMapa = categoriasDeMapa(direto);
+    if (doMapa.length) return doMapa;
   }
 
   const saida = [];
 
   Object.keys(dado).forEach((chave) => {
     const v = dado[chave];
-    if (!v) return;
+    if (!v || typeof v !== 'object') return;
+
+    // Grupo: { receitas: { icon, categorias: { slug: {...} } } }
+    const grupo = pegar(v, ['categorias', 'arvore', 'tree'], null);
+
+    if (Array.isArray(grupo)) {
+      grupo.map(noDe).filter(Boolean).forEach((c) => saida.push(c));
+      return;
+    }
+
+    if (grupo && typeof grupo === 'object') {
+      categoriasDeMapa(grupo).forEach((c) => saida.push(c));
+      return;
+    }
 
     if (Array.isArray(v)) {
       const subs = v.map((s) => {
         const nome = textoDe(s);
         if (!nome) return null;
-        return { id: idDe(s, CHAVES_ID_SUB) || nome, nome, categoriaId: chave };
+        return { id: idDe(s, CHAVES_ID_SUB) || nome, nome, categoriaId: chave, icone: iconeDe(s) };
       }).filter(Boolean);
 
-      if (subs.length) saida.push({ id: chave, nome: chave, subcategorias: subs });
+      if (subs.length) {
+        saida.push({ id: chave, nome: humanizarSlug(chave), icone: '', subcategorias: subs });
+      }
       return;
     }
 
-    if (typeof v === 'object') {
-      const nome = textoDe(v) || chave;
-      const id = idDe(v, CHAVES_ID_CAT) || chave;
-      const subs = subcategoriasDe(v, id);
-      if (subs.length) saida.push({ id, nome, subcategorias: subs });
-    }
+    const nome = textoDe(v) || humanizarSlug(chave);
+    const id = idDe(v, CHAVES_ID_CAT) || chave;
+    const subs = subcategoriasDe(v, id);
+    if (subs.length) saida.push({ id, nome, icone: iconeDe(v), subcategorias: subs });
   });
 
   return saida;
@@ -1928,7 +1976,10 @@ const CAMINHOS_JSON = [
   './categorias.json',
   '/categorias.json',
   'data/categorias.json',
+  './data/categorias.json',
   '/data/categorias.json',
+  'public/data/categorias.json',
+  '/public/data/categorias.json',
   'public/categorias.json',
   '/public/categorias.json',
   '../categorias.json'
@@ -1969,8 +2020,19 @@ async function carregarArvore(forcar) {
       }
     }
 
-    if (achada.length) arvoreCategorias = achada;
-    else if (!arvoreCategorias) arvoreCategorias = [];
+    if (achada.length) {
+      arvoreCategorias = achada;
+      arvoreAvisada = false;
+    } else {
+      if (!arvoreCategorias) arvoreCategorias = [];
+
+      if (!arvoreAvisada) {
+        arvoreAvisada = true;
+        console.warn('[transferencias] arvore de categorias vazia: nem presets.js nem categorias.json entregaram categorias com subcategorias', {
+          caminhos: CAMINHOS_JSON
+        });
+      }
+    }
 
     return arvoreCategorias;
   })();
@@ -2117,31 +2179,21 @@ function escolherOpcao(desejado, atual, atualNome) {
 
 // Guarda as opções que o formulario.js montou, antes de qualquer reescrita.
 // É a última rede: se árvore, histórico e cache vierem vazios, mostramos estas.
-// Uma base vazia NUNCA é gravada: gravar "[]" aqui congelava a última rede.
 function opcoesOriginais(selSub) {
-  let base = [];
-
-  try {
-    base = JSON.parse(selSub.dataset.baseOpcoes || '[]');
-  } catch (e) {
-    base = [];
-  }
-
-  if (!Array.isArray(base) || !base.length) {
+  if (!selSub.dataset.baseOpcoes) {
     const arr = Array.from(selSub.options)
       .map((o) => ({ valor: String(o.value || ''), nome: nomeLimpo(o.textContent) }))
       .filter((o) => o.valor && o.nome &&
         chaveCategoria(o.nome) !== chaveCategoria(ROTULO_SEM_SUBCATEGORIA));
 
-    if (arr.length) {
-      selSub.dataset.baseOpcoes = JSON.stringify(arr);
-      base = arr;
-    }
+    selSub.dataset.baseOpcoes = JSON.stringify(arr);
   }
 
-  return (Array.isArray(base) ? base : [])
-    .map((o) => ({ id: String(o.valor || o.id || ''), nome: String(o.nome || '') }))
-    .filter((o) => o.nome);
+  try {
+    return JSON.parse(selSub.dataset.baseOpcoes).map((o) => ({ id: o.valor, nome: o.nome }));
+  } catch (e) {
+    return [];
+  }
 }
 
 // Recolhe as opções atuais do select quando quem escreveu foi o formulario.js.
@@ -2170,7 +2222,7 @@ function preencherCategoriasForm() {
 
   const entradas = [];
 
-  const push = (id, nome) => {
+  const push = (id, nome, icone) => {
     const nomeFinal = String(nome || '').trim();
     if (!nomeFinal) return;
 
@@ -2178,16 +2230,16 @@ function preencherCategoriasForm() {
     if (!chave) return;
     if (entradas.some((e) => chaveCategoria(e.nome) === chave)) return;
 
-    entradas.push({ id: String(id || nomeFinal), nome: nomeFinal });
+    entradas.push({ id: String(id || nomeFinal), nome: nomeFinal, icone: String(icone || '') });
   };
 
   opcoesDe(sel).forEach((o) => {
     if (!o.valor) return;
     const no = acharNoArvore(o.nome) || acharNoArvore(o.valor);
-    push(no ? no.id : o.valor, no ? no.nome : o.nome);
+    push(no ? no.id : o.valor, no ? no.nome : o.nome, no ? no.icone : '');
   });
 
-  (arvoreCategorias || []).forEach((c) => push(c.id, c.nome));
+  (arvoreCategorias || []).forEach((c) => push(c.id, c.nome, c.icone));
 
   // Sem nada para montar, não toca no select: apagar aqui era o que deixava
   // o campo de categoria vazio quando a árvore não carregava.
@@ -2198,16 +2250,14 @@ function preencherCategoriasForm() {
   const desejado = [{ valor: '', rotulo: ROTULO_SEM_CATEGORIA, nome: '' }]
     .concat(entradas.map((e) => ({
       valor: e.id,
-      rotulo: comIconeTexto(iconeCategoria(e.nome), e.nome),
+      rotulo: comIconeTexto(e.icone || iconeCategoria(e.nome), e.nome),
       nome: e.nome
     })));
 
   const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
-  const escolhido = escolherOpcao(desejado, atual, atualNome);
+  if (sel.dataset.assinaturaCat === assinatura) return;
 
-  // A assinatura sozinha não basta: o formulario.js pode ter deixado o valor
-  // gravado por nome, e nesse caso ele precisa ser corrigido para o id.
-  if (sel.dataset.assinaturaCat === assinatura && String(sel.value || '') === escolhido) return;
+  const escolhido = escolherOpcao(desejado, atual, atualNome);
 
   sel.innerHTML = '';
   desejado.forEach((o) => {
@@ -2221,13 +2271,11 @@ function preencherCategoriasForm() {
 }
 
 // Subcategorias conhecidas de uma categoria, somando as quatro fontes.
-// O casamento usa o conjunto de chaves do id e do nome, então funciona tanto
-// quando o value é o id quanto quando é o nome gravado no lançamento.
 function subcategoriasConhecidas(catId, catNome) {
   const out = [];
   const vistos = new Set();
 
-  const push = (id, nome) => {
+  const push = (id, nome, icone) => {
     const n = String(nome || '').trim();
     if (!n) return;
 
@@ -2235,50 +2283,41 @@ function subcategoriasConhecidas(catId, catNome) {
     if (!k || vistos.has(k)) return;
 
     vistos.add(k);
-    out.push({ id: String(id || n), nome: n });
+    out.push({ id: String(id || n), nome: n, icone: String(icone || '') });
   };
 
-  const chaves = chavesDe(catId, catNome);
-
-  // 1) árvore: nó pelo id ou pelo nome; se não achar, varre a árvore inteira
-  //    por qualquer categoria cuja chave bata com o id ou com o nome.
-  const nos = [];
-  const direto = acharNoArvore(catId) || acharNoArvore(catNome);
-
-  if (direto) {
-    nos.push(direto);
-  } else {
-    (arvoreCategorias || []).forEach((c) => {
-      if (chaves.indexOf(chaveCategoria(c.id)) >= 0 ||
-        chaves.indexOf(chaveCategoria(c.nome)) >= 0) nos.push(c);
-    });
+  const no = acharNoArvore(catId) || acharNoArvore(catNome);
+  if (no) {
+    no.subcategorias
+      .filter((s) => !s.categoriaId || chaveCategoria(s.categoriaId) === chaveCategoria(no.id))
+      .forEach((s) => push(s.id, s.nome, s.icone));
   }
 
-  nos.forEach((no) => {
-    (no.subcategorias || []).forEach((s) => push(s.id, s.nome));
-  });
+  const chaves = [chaveCategoria(catId), chaveCategoria(catNome)].filter(Boolean);
 
-  // 2) histórico de pares dos últimos 24 meses.
   if (paresHistoricos) {
     chaves.forEach((k) => {
       const arr = paresHistoricos.get(k);
-      if (arr) arr.forEach((s) => push(s.id, s.nome));
+      if (arr) arr.forEach((s) => push(s.id, s.nome, s.icone));
     });
   }
 
-  // 3) cache local: pares vistos em qualquer sessão ou período.
+  // Cache local: pares vistos em qualquer sessão ou período.
   const vivos = carregarParesVivos();
   chaves.forEach((k) => {
     const arr = vivos.get(k);
-    if (arr) arr.forEach((s) => push(s.id, s.nome));
+    if (arr) arr.forEach((s) => push(s.id, s.nome, s.icone));
   });
 
-  // 4) lançamentos do período aberto na tela.
-  estado.itens.forEach((t) => {
-    if (!t.subcategoria) return;
-    if (chaves.indexOf(chaveCategoria(t.categoria)) < 0) return;
-    push(t.subcategoria, t.subcategoria);
-  });
+  if (catNome) {
+    const alvo = chaveCategoria(catNome);
+
+    estado.itens.forEach((t) => {
+      if (!t.subcategoria) return;
+      if (chaveCategoria(t.categoria) !== alvo) return;
+      push(t.subcategoria, t.subcategoria, '');
+    });
+  }
 
   return out;
 }
@@ -2307,7 +2346,7 @@ function preencherSubcategoriasForm() {
   const desejado = [{ valor: '', rotulo: ROTULO_SEM_SUBCATEGORIA, nome: '' }]
     .concat(lista.map((s) => ({
       valor: s.id,
-      rotulo: comIconeTexto(iconeCategoria(s.nome), s.nome),
+      rotulo: comIconeTexto(s.icone || iconeCategoria(s.nome), s.nome),
       nome: s.nome
     })));
 
@@ -2345,10 +2384,8 @@ function preencherSubcategoriasForm() {
       catId,
       catNome,
       arvore: arvoreCategorias ? arvoreCategorias.length : 0,
-      noArvore: Boolean(acharNoArvore(catId) || acharNoArvore(catNome)),
       historico: paresHistoricos ? paresHistoricos.size : 0,
       cache: carregarParesVivos().size,
-      base: opcoesOriginais(selSub).length,
       itens: estado.itens.length
     });
   }
@@ -2433,61 +2470,31 @@ function ligarCategoriaForm() {
     preencherCategoriasForm();
     preencherSubcategoriasForm();
   });
-
-  // Uma segunda tentativa forçada, para o caso de a primeira leitura da árvore
-  // ter caído numa rede lenta: sem isso a lista ficava vazia até reabrir.
-  setTimeout(() => {
-    if (arvoreCategorias && arvoreCategorias.length) return;
-
-    carregarArvore(true)
-      .then((a) => {
-        if (!a || !a.length) return;
-        comTrava(() => {
-          preencherCategoriasForm();
-          preencherSubcategoriasForm();
-        });
-      })
-      .catch(() => { /* segue com as outras fontes */ });
-  }, 2500);
 }
 
 // O formulário é criado e aberto por formulario.js, então o vínculo é feito
-// quando o modal deixa de estar oculto. A ligação completa roda uma vez por
-// abertura: antes ela rodava a cada mutação do body, disparando a busca de
-// 24 meses de lançamentos repetidamente.
+// quando o modal deixa de estar oculto.
 let formCatAberto = false;
 let formCatVigiado = false;
-let formCatLigado = false;
 
 function vigiarFormularioCategoria() {
   if (formCatVigiado || typeof document === 'undefined') return;
-
-  if (!document.body) {
-    document.addEventListener('DOMContentLoaded', vigiarFormularioCategoria, { once: true });
-    return;
-  }
-
   formCatVigiado = true;
 
   const tentar = () => {
     const form = document.getElementById('form-transacao');
     const aberto = Boolean(form) && !form.hidden;
 
-    if (!aberto) {
-      formCatAberto = false;
-      formCatLigado = false;
+    if (aberto) {
+      formCatAberto = true;
+      ligarCategoriaForm();
+      setTimeout(ligarCategoriaForm, 120);
+      setTimeout(ligarCategoriaForm, 400);
+      setTimeout(ligarCategoriaForm, 900);
       return;
     }
 
-    if (formCatLigado) return;
-
-    formCatAberto = true;
-    formCatLigado = true;
-
-    ligarCategoriaForm();
-    setTimeout(ligarCategoriaForm, 120);
-    setTimeout(ligarCategoriaForm, 400);
-    setTimeout(ligarCategoriaForm, 900);
+    formCatAberto = false;
   };
 
   const observador = new MutationObserver(tentar);
@@ -2630,13 +2637,10 @@ function pintarTabelaInterno() {
     </div>`;
 }
 
-// Toda repintura da tabela avisa os agregados da página. Os ouvintes podem
-// re-renderizar a barra de filtros, então as opções dinâmicas são reescritas
-// depois do aviso.
+// Toda repintura da tabela avisa os agregados da página.
 function pintarTabela() {
   pintarTabelaInterno();
   notificar();
-  atualizarOpcoes();
 }
 
 /* ==== rateio da fatura ==== */
@@ -2894,7 +2898,6 @@ function mesclarItensFatura(itens, extras) {
 
 // Quanto ainda está em aberto numa fatura. Aceita tanto a transação de fatura
 // (com .fatura aninhada) quanto o objeto cru vindo de app_cartao_faturas.
-// pago numérico é valor pago, não booleano: tratar como flag zerava o usado.
 function emAbertoDaFatura(t) {
   if (!t) return 0;
 
@@ -2903,14 +2906,7 @@ function emAbertoDaFatura(t) {
   }
 
   const total = num(t.valor != null ? t.valor : t.total);
-
-  let pago = 0;
-  const pagoValor = t.pagoValor != null ? t.pagoValor : t.valorPago;
-
-  if (pagoValor != null && pagoValor !== '') pago = num(pagoValor);
-  else if (typeof t.pago === 'number') pago = num(t.pago);
-  else if (t.pago === true) pago = total;
-
+  const pago = num(t.pagoValor != null ? t.pagoValor : t.valorPago) || (t.pago ? total : 0);
   return Math.max(0, total - pago);
 }
 
