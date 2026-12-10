@@ -18,6 +18,9 @@
 // foi pago.
 // O limite usado do cartão é o que ainda está em aberto nas faturas do ciclo,
 // e não o acumulado histórico: cada pagamento devolve limite na proporção paga.
+// Visibilidade: lançamento exclusivo de outro responsável não aparece para mim,
+// com exceção dos lançamentos de cartão, que são sempre visíveis porque a
+// fatura é do cartão e não de um responsável isolado.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -653,52 +656,6 @@ function dataPagamentoFatura(t) {
   return String((t && t.fatura && t.fatura.vencimento) || '').slice(0, 10);
 }
 
-// A RPC devolve a conta do pagamento em formatos diferentes: id puro, nome
-// puro ou um objeto com id e descrição. Extrai as duas pontas de uma vez.
-function contaDoPagamento(p) {
-  const bruto = pegar(p, [
-    'banco_id', 'conta_id', 'banco_origem_id', 'id_conta', 'id_banco',
-    'conta', 'banco', 'banco_origem', 'conta_origem'
-  ], null);
-
-  let id = '';
-  let nome = '';
-
-  if (bruto && typeof bruto === 'object') {
-    id = String(pegar(bruto, ['id', 'banco_id', 'conta_id', 'uuid'], '') || '');
-    nome = String(pegar(bruto, ['nome', 'conta', 'banco', 'name', 'descricao', 'apelido'], '') || '');
-  } else if (bruto !== null && bruto !== undefined && bruto !== '') {
-    const texto = String(bruto);
-    if (/^\d+$/.test(texto)) id = texto;
-    else nome = texto;
-  }
-
-  if (!id) {
-    id = String(pegar(p, ['banco_id', 'conta_id', 'banco_origem_id', 'id_conta', 'id_banco'], '') || '');
-  }
-
-  if (!nome) {
-    nome = String(pegar(p, [
-      'banco_nome', 'conta_nome', 'banco_origem_nome', 'nome_conta', 'nome_banco'
-    ], '') || '');
-  }
-
-  return { id, nome };
-}
-
-// A data do pagamento chega com nomes diferentes conforme a versão da RPC.
-const CHAVES_DATA_PAGAMENTO = [
-  'data_pagamento', 'data_pago', 'pago_em', 'data', 'data_hora',
-  'criado_em', 'created_at', 'data_registro', 'registrado_em', 'momento',
-  'em'
-];
-
-function dataDoPagamento(p) {
-  const bruto = pegar(p, CHAVES_DATA_PAGAMENTO, '');
-  const texto = String(bruto || '').slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : '';
-}
-
 function aplicarPagamentoFatura(t, dado) {
   const bruto = dado && typeof dado === 'object' ? dado : {};
   const total = num(pegar(bruto, ['total'], 0)) || num(t.fatura && t.fatura.total);
@@ -707,16 +664,12 @@ function aplicarPagamentoFatura(t, dado) {
   const quitado = Boolean(pegar(bruto, ['quitado'], total > 0 && pago >= total - 0.01));
 
   const pagamentos = lista(bruto, ['pagamentos', 'itens', 'dados'])
-    .map((p) => {
-      const conta = contaDoPagamento(p);
-      return {
-        id: String(pegar(p, ['id', 'pagamento_id'], '') || ''),
-        valor: num(pegar(p, ['valor', 'valor_pago', 'amount'], 0)),
-        banco_id: conta.id,
-        banco_nome: conta.nome,
-        data: dataDoPagamento(p)
-      };
-    })
+    .map((p) => ({
+      id: String(pegar(p, ['id'], '') || ''),
+      valor: num(pegar(p, ['valor'], 0)),
+      banco_id: String(pegar(p, ['banco_id'], '') || ''),
+      data: String(pegar(p, ['data_pagamento', 'data'], '') || '').slice(0, 10)
+    }))
     .filter((p) => p.id || p.valor > 0 || p.data);
 
   estado.pagamentosFatura[String(t.id)] = { total, pago, restante, quitado, pagamentos };
@@ -1154,8 +1107,8 @@ async function carregarFaturas() {
 
   await carregarPagamentosFaturas(saida);
 
-  // A linha da fatura passa a ser datada pelo último pagamento registrado:
-  // assim ela sai do vencimento e aparece no dia em que o dinheiro saiu.
+  // A linha da fatura fica datada pelo vencimento do ciclo: uma fatura por mês,
+  // no mês em que ela vence.
   saida.forEach((t) => {
     const dia = dataPagamentoFatura(t);
     if (dia) t.data = dia;
@@ -1337,6 +1290,34 @@ function shellHtml() {
 
 /* ==== filtros ==== */
 
+// Regra: um lançamento exclusivo de outra pessoa não aparece para mim.
+// Exceção: lançamento de cartão de crédito (cartao_id) é sempre visível,
+// porque a fatura é do cartão e não de um responsável isolado.
+function visivelParaMim(t, eu) {
+  if (!t) return false;
+
+  const cartao = t.cartao_id || t.cartaoId || null;
+  if (cartao) return true;
+
+  const listaResp = Array.isArray(t.responsaveis)
+    ? t.responsaveis
+    : Array.isArray(t.divisoes)
+      ? t.divisoes
+      : [];
+
+  // Sem rateio gravado: lançamento da casa, visível para todos.
+  if (!listaResp.length) return true;
+
+  const meuId = String((eu && eu.id) || '');
+  if (!meuId) return true;
+
+  return listaResp.some((r) => {
+    if (!r) return false;
+    if (r.eu === true) return true;
+    return String(r.id || r.usuario_id || r.pessoa_id || '') === meuId;
+  });
+}
+
 // opcoes.ignorarBanco: usado nas faturas, porque compra de cartão não tem
 // banco_id e o filtro de conta zeraria a lista.
 function filtrarLista(itens, opcoes) {
@@ -1401,7 +1382,7 @@ function dentroPeriodo(data) {
 }
 
 // Lista exibida na tabela: as faturas vêm de estado.faturas e entram no
-// período pela data do pagamento (ou pelo vencimento, quando não há pagamento).
+// período pelo vencimento do ciclo.
 function filtrarTabela() {
   const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
 
@@ -1773,7 +1754,6 @@ function rateioFaturaHtml(t) {
     </div>`;
 }
 
-
 /* ==== detalhe ==== */
 
 function responsaveisDetalheHtml(t) {
@@ -2133,7 +2113,6 @@ async function voltarParaFatura() {
   if (dataEl) dataEl.textContent = dataLonga(t.data);
   if (corpo) corpo.innerHTML = corpoDetalheHtml(t);
 
-  await carregarContasPagamento();
   await carregarRateioFatura(t);
 
   if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
@@ -2236,7 +2215,6 @@ async function recarregarFatura(t) {
     t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
   }
 
-  await carregarContasPagamento();
   await carregarRateioFatura(t);
 
   const el = document.getElementById('transf-modal');
@@ -2344,19 +2322,11 @@ async function excluirItemFatura(id) {
 
 /* ==== pagamentos da fatura ==== */
 
-function nomeContaPagamento(id, alternativa) {
-  const alt = String(alternativa || '').trim();
-  const alvo = String(id || '').trim();
-
-  if (!alvo) return alt;
-
+function nomeContaPagamento(id) {
+  const alvo = String(id || '');
+  if (!alvo) return '';
   const achado = (estado.contas || []).find((c) => String(c.id) === alvo);
-  const nome = achado ? String(achado.nome || '').trim() : '';
-
-  if (nome) return nome;
-  if (alt) return alt;
-
-  return 'Conta #' + alvo;
+  return achado ? String(achado.nome || '') : '';
 }
 
 function pagamentosFaturaHtml(t) {
@@ -2384,7 +2354,7 @@ function pagamentosFaturaHtml(t) {
   }
 
   const linhas = listaPag.map((p) => {
-    const conta = nomeContaPagamento(p.banco_id, p.banco_nome);
+    const conta = nomeContaPagamento(p.banco_id);
     return `
       <li class="fatura-pag__item">
         <span class="fatura-pag__data">${esc(brDataCurta(p.data) || '—')}</span>
@@ -2888,7 +2858,7 @@ async function pagarFaturaParcial() {
 
     aplicarPagamentoFatura(t, dado);
 
-    // A linha sai do vencimento e passa a aparecer no dia do pagamento.
+    // A linha da fatura continua no vencimento do ciclo.
     const dia = dataPagamentoFatura(t);
     if (dia) t.data = dia;
 
@@ -3172,8 +3142,12 @@ export async function renderTransferencias(ctx) {
     const ini = String(ctx.inicio).slice(0, 10);
     const fim = String(ctx.fim).slice(0, 10);
 
-    estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
-    estado.cartaoItens = estado.itens.filter((t) => t.cartao_id);
+    // Lançamento exclusivo de outro responsável fica fora da lista; lançamento
+    // de cartão passa direto, porque a fatura é do cartão.
+    const visiveis = todos.filter((t) => visivelParaMim(t, eu));
+
+    estado.itens = visiveis.filter((t) => t.data >= ini && t.data <= fim);
+    estado.cartaoItens = visiveis.filter((t) => t.cartao_id);
 
     await carregarFaturas();
     if (estado.ctx !== ctx) return;
