@@ -23,11 +23,11 @@
 // idêntico ao rótulo da opção para casar no filtro e no formulário.
 // No formulário, o value de cada opção é o ID da categoria (ou da subcategoria)
 // e o texto é "ícone + descrição". A lista de subcategorias é filtrada pelo id
-// da categoria escolhida e vem de três fontes somadas: a árvore de categorias
-// (presets.js ou categorias.json), o histórico de pares categoria→subcategoria
-// colhido dos lançamentos dos últimos 24 meses e as opções que o formulario.js
-// já montou. Nenhuma fonte sozinha zera a lista, e o select nunca é apagado
-// quando todas falham.
+// da categoria escolhida e vem de quatro fontes somadas: a árvore de categorias
+// (presets.js ou categorias.json), o histórico de pares colhido dos lançamentos
+// dos últimos 24 meses, o cache local de pares já vistos e as opções que o
+// formulario.js montou. Nenhuma fonte sozinha zera a lista, nenhum resultado
+// vazio é cacheado para sempre e o select nunca é apagado quando todas falham.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -281,6 +281,72 @@ function chaveCategoria(v) {
     .trim();
 }
 
+/* ---- cache local de pares categoria → subcategoria ---- */
+
+// Todo par visto em qualquer lançamento carregado entra aqui e é persistido.
+// É a fonte que sobrevive a uma árvore que não carrega e a um período sem
+// lançamentos daquela categoria: uma vez visto, o par fica disponível.
+const CHAVE_PARES = 'sd.pares.cat.sub.v1';
+
+let paresVivos = null;
+let salvarParesTimer = null;
+
+function carregarParesVivos() {
+  if (paresVivos) return paresVivos;
+
+  paresVivos = new Map();
+
+  try {
+    const bruto = window.localStorage.getItem(CHAVE_PARES);
+    if (!bruto) return paresVivos;
+
+    const obj = JSON.parse(bruto);
+    Object.keys(obj || {}).forEach((k) => {
+      const arr = Array.isArray(obj[k]) ? obj[k] : [];
+      const limpos = arr
+        .map((s) => ({ id: String((s && s.id) || ''), nome: String((s && s.nome) || '') }))
+        .filter((s) => s.nome);
+
+      if (limpos.length) paresVivos.set(k, limpos);
+    });
+  } catch (e) {
+    /* sem cache: começa vazio */
+  }
+
+  return paresVivos;
+}
+
+function salvarParesVivos() {
+  if (!paresVivos) return;
+
+  clearTimeout(salvarParesTimer);
+  salvarParesTimer = setTimeout(() => {
+    try {
+      const obj = {};
+      paresVivos.forEach((v, k) => { obj[k] = v; });
+      window.localStorage.setItem(CHAVE_PARES, JSON.stringify(obj));
+    } catch (e) {
+      /* storage cheio ou bloqueado */
+    }
+  }, 400);
+}
+
+function registrarPar(cat, sub, subId) {
+  const k = chaveCategoria(cat);
+  const nome = String(sub || '').trim();
+  if (!k || !nome) return false;
+
+  const mapa = carregarParesVivos();
+  if (!mapa.has(k)) mapa.set(k, []);
+
+  const arr = mapa.get(k);
+  if (arr.some((s) => chaveCategoria(s.nome) === chaveCategoria(nome))) return false;
+
+  arr.push({ id: String(subId || nome), nome });
+  salvarParesVivos();
+  return true;
+}
+
 function tipoDe(v) {
   const s = chaveTipo(v);
   if (!s) return 'despesa';
@@ -401,6 +467,15 @@ function normalizar(dado) {
     .map((t) => {
       const tipo = tipoDe(campo(t, ['tipo', 'natureza', 'tipo_transacao'], 'despesa'));
 
+      const categoria = String(campo(t, ['categoria_text', 'categoria', 'categoria_nome', 'plano_conta'], '') || '');
+      const subcategoria = String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || '');
+
+      // Alimenta o cache local: qualquer par visto fica disponível para o
+      // formulário, mesmo fora do período aberto na tela.
+      if (categoria && subcategoria) {
+        registrarPar(categoria, subcategoria, campo(t, ['subcategoria_id'], ''));
+      }
+
       return {
         id: String(campo(t, ['id', 'transacao_id', 'uuid'], '') || ''),
         data: String(campo(t, ['data', 'data_ref', 'data_transacao', 'dia', 'date'], '')).slice(0, 10),
@@ -410,8 +485,8 @@ function normalizar(dado) {
         valor: num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
         valorTotal: num(campo(t, ['valor_total', 'total_transacao', 'valor_bruto'], 0)) ||
           num(campo(t, ['valor', 'valor_total', 'minha_parte_valor', 'total', 'amount'], 0)),
-        categoria: String(campo(t, ['categoria_text', 'categoria', 'categoria_nome', 'plano_conta'], '') || ''),
-        subcategoria: String(campo(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || ''),
+        categoria,
+        subcategoria,
         cartao_id: String(campo(t, ['cartao_id', 'card_id'], '') || ''),
         cartao_nome: String(campo(t, ['cartao_nome', 'cartao_apelido'], '') || ''),
         forma_pagamento: String(campo(t, ['forma_pagamento', 'forma_pgto', 'payment_method'], '') || ''),
@@ -1636,16 +1711,35 @@ function opcao(valor, rotulo, selecionado) {
 
 // Trava de escrita: o MutationObserver do próprio select dispara com as nossas
 // alterações. A flag é liberada no próximo tick, depois que os microtasks do
-// observer já rodaram, então a escrita nunca se realimenta.
+// observer já rodaram, então a escrita nunca se realimenta. Se uma repintura
+// chega enquanto a trava está ativa, ela é ENFILEIRADA em vez de descartada —
+// descartar era o que fazia a lista ficar vazia quando a árvore chegava
+// durante uma escrita.
 let escrevendoForm = false;
+let pendenteForm = false;
 
 function comTrava(fn) {
-  if (escrevendoForm) return;
+  if (escrevendoForm) {
+    pendenteForm = true;
+    return;
+  }
+
   escrevendoForm = true;
+
   try {
     fn();
   } finally {
-    setTimeout(() => { escrevendoForm = false; }, 0);
+    setTimeout(() => {
+      escrevendoForm = false;
+
+      if (pendenteForm) {
+        pendenteForm = false;
+        comTrava(() => {
+          preencherCategoriasForm();
+          preencherSubcategoriasForm();
+        });
+      }
+    }, 0);
   }
 }
 
@@ -1653,6 +1747,11 @@ function comTrava(fn) {
 
 let arvoreCategorias = null;
 let arvorePromessa = null;
+let arvoreUltimaTentativa = 0;
+
+// Espera entre tentativas quando a árvore vem vazia. Um resultado vazio NUNCA
+// é cacheado para sempre: era isso que congelava a lista em "Sem subcategoria".
+const ARVORE_ESPERA = 4000;
 
 function textoDe(v) {
   if (v === null || v === undefined) return '';
@@ -1796,41 +1895,63 @@ const CAMINHOS_JSON = [
   '/categorias.json',
   'data/categorias.json',
   '/data/categorias.json',
-  'public/categorias.json'
+  'public/categorias.json',
+  '/public/categorias.json',
+  '../categorias.json'
 ];
 
-async function carregarArvore() {
-  if (arvoreCategorias) return arvoreCategorias;
+async function carregarArvore(forcar) {
+  if (arvoreCategorias && arvoreCategorias.length) return arvoreCategorias;
   if (arvorePromessa) return arvorePromessa;
 
+  const agora = Date.now();
+  if (!forcar && arvoreUltimaTentativa && (agora - arvoreUltimaTentativa) < ARVORE_ESPERA) {
+    return arvoreCategorias || [];
+  }
+
+  arvoreUltimaTentativa = agora;
+
   arvorePromessa = (async () => {
+    let achada = [];
+
     try {
       const mod = await import('./presets.js');
-      const arvore = acharArvoreNoModulo(mod);
-      if (arvore.length) { arvoreCategorias = arvore; return arvore; }
-    } catch (e) { /* segue para o JSON */ }
-
-    for (let i = 0; i < CAMINHOS_JSON.length; i += 1) {
-      try {
-        const r = await fetch(CAMINHOS_JSON[i], { cache: 'no-store' });
-        if (!r.ok) continue;
-        const dado = await r.json();
-        const arvore = normalizarArvore(dado);
-        if (arvore.length) { arvoreCategorias = arvore; return arvore; }
-      } catch (e) { /* tenta o próximo caminho */ }
+      achada = acharArvoreNoModulo(mod);
+    } catch (e) {
+      achada = [];
     }
 
-    arvoreCategorias = [];
+    if (!achada.length) {
+      for (let i = 0; i < CAMINHOS_JSON.length; i += 1) {
+        try {
+          const r = await fetch(CAMINHOS_JSON[i], { cache: 'no-store' });
+          if (!r.ok) continue;
+          const dado = await r.json();
+          const arvore = normalizarArvore(dado);
+          if (arvore.length) { achada = arvore; break; }
+        } catch (e) {
+          /* tenta o próximo caminho */
+        }
+      }
+    }
+
+    if (achada.length) arvoreCategorias = achada;
+    else if (!arvoreCategorias) arvoreCategorias = [];
+
     return arvoreCategorias;
   })();
 
-  return arvorePromessa;
+  try {
+    return await arvorePromessa;
+  } finally {
+    arvorePromessa = null;
+  }
 }
 
 // Aceita id ou nome: o value do select é o id, mas o lançamento em edição
 // pode trazer o nome gravado.
 function acharNoArvore(valor) {
-  if (!arvoreCategorias || !valor) return null;
+  if (!arvoreCategorias || !arvoreCategorias.length || !valor) return null;
   const alvo = chaveCategoria(valor);
 
   return arvoreCategorias.find((c) =>
@@ -1840,10 +1961,12 @@ function acharNoArvore(valor) {
 /* ---- histórico: pares categoria → subcategoria ---- */
 
 // Mapa chaveCategoria(categoria) → [{ id, nome }]. Colhido dos lançamentos dos
-// últimos 24 meses, uma única vez. É a fonte que salva a lista quando a árvore
-// de categorias não carrega.
+// últimos 24 meses. Um resultado vazio não é cacheado para sempre.
 let paresHistoricos = null;
 let paresPromessa = null;
+let paresUltimaTentativa = 0;
+
+const PARES_ESPERA = 8000;
 
 function colherPares(dado) {
   const mapa = new Map();
@@ -1857,19 +1980,29 @@ function colherPares(dado) {
       const k = chaveCategoria(cat);
       if (!k) return;
 
+      const subId = String(pegar(t, ['subcategoria_id'], '') || sub);
+      registrarPar(cat, sub, subId);
+
       if (!mapa.has(k)) mapa.set(k, []);
       const arr = mapa.get(k);
       if (arr.some((s) => chaveCategoria(s.nome) === chaveCategoria(sub))) return;
 
-      arr.push({ id: String(pegar(t, ['subcategoria_id'], '') || sub), nome: sub });
+      arr.push({ id: subId, nome: sub });
     });
 
   return mapa;
 }
 
-async function carregarParesHistoricos() {
-  if (paresHistoricos) return paresHistoricos;
+async function carregarParesHistoricos(forcar) {
+  if (paresHistoricos && paresHistoricos.size) return paresHistoricos;
   if (paresPromessa) return paresPromessa;
+
+  const agora = Date.now();
+  if (!forcar && paresUltimaTentativa && (agora - paresUltimaTentativa) < PARES_ESPERA) {
+    return paresHistoricos || new Map();
+  }
+
+  paresUltimaTentativa = agora;
 
   paresPromessa = (async () => {
     const mapa = new Map();
@@ -1880,13 +2013,21 @@ async function carregarParesHistoricos() {
       const ini = iso(new Date(hoje.getFullYear() - 2, hoje.getMonth(), 1));
       const brutos = await carregarTodos(ini, fim);
       colherPares(brutos).forEach((v, k) => mapa.set(k, v));
-    } catch (e) { /* sem histórico: seguem a árvore e as opções do formulário */ }
+    } catch (e) {
+      /* sem histórico: seguem árvore, cache local e opções do formulário */
+    }
 
-    paresHistoricos = mapa;
-    return mapa;
+    if (mapa.size) paresHistoricos = mapa;
+    else if (!paresHistoricos) paresHistoricos = new Map();
+
+    return paresHistoricos;
   })();
 
-  return paresPromessa;
+  try {
+    return await paresPromessa;
+  } finally {
+    paresPromessa = null;
+  }
 }
 
 /* ---- opções: texto "ícone + descrição", value = id ---- */
@@ -1941,7 +2082,7 @@ function escolherOpcao(desejado, atual, atualNome) {
 }
 
 // Guarda as opções que o formulario.js montou, antes de qualquer reescrita.
-// É a última rede: se árvore e histórico vierem vazios, mostramos estas.
+// É a última rede: se árvore, histórico e cache vierem vazios, mostramos estas.
 function opcoesOriginais(selSub) {
   if (!selSub.dataset.baseOpcoes) {
     const arr = Array.from(selSub.options)
@@ -2033,7 +2174,7 @@ function preencherCategoriasForm() {
   sel.dataset.assinaturaCat = assinatura;
 }
 
-// Subcategorias conhecidas de uma categoria, somando as três fontes.
+// Subcategorias conhecidas de uma categoria, somando as quatro fontes.
 function subcategoriasConhecidas(catId, catNome) {
   const out = [];
   const vistos = new Set();
@@ -2056,14 +2197,21 @@ function subcategoriasConhecidas(catId, catNome) {
       .forEach((s) => push(s.id, s.nome));
   }
 
+  const chaves = [chaveCategoria(catId), chaveCategoria(catNome)].filter(Boolean);
+
   if (paresHistoricos) {
-    [chaveCategoria(catId), chaveCategoria(catNome)]
-      .filter(Boolean)
-      .forEach((k) => {
-        const arr = paresHistoricos.get(k);
-        if (arr) arr.forEach((s) => push(s.id, s.nome));
-      });
+    chaves.forEach((k) => {
+      const arr = paresHistoricos.get(k);
+      if (arr) arr.forEach((s) => push(s.id, s.nome));
+    });
   }
+
+  // Cache local: pares vistos em qualquer sessão ou período.
+  const vivos = carregarParesVivos();
+  chaves.forEach((k) => {
+    const arr = vivos.get(k);
+    if (arr) arr.forEach((s) => push(s.id, s.nome));
+  });
 
   if (catNome) {
     const alvo = chaveCategoria(catNome);
@@ -2132,6 +2280,19 @@ function preencherSubcategoriasForm() {
   selSub.value = escolhido;
   selSub.disabled = desabilitado;
   selSub.dataset.assinatura = assinatura;
+
+  // Diagnóstico: sem nenhuma fonte, deixa rastro no console para saber qual
+  // faltou (árvore, histórico, cache ou lançamentos do período).
+  if (catId && lista.length === 0) {
+    console.warn('[transferencias] sem subcategorias para', {
+      catId,
+      catNome,
+      arvore: arvoreCategorias ? arvoreCategorias.length : 0,
+      historico: paresHistoricos ? paresHistoricos.size : 0,
+      cache: carregarParesVivos().size,
+      itens: estado.itens.length
+    });
+  }
 }
 
 let obsCat = null;
@@ -2173,7 +2334,7 @@ function vigiarOpcoesForm() {
 }
 
 // Dispara a leitura da árvore e do histórico e repinta os selects quando
-// qualquer uma das duas chega.
+// qualquer uma das duas chega. Uma fonte vazia volta a ser tentada.
 function garantirFontes() {
   const repintar = () => {
     comTrava(() => {
@@ -2182,16 +2343,16 @@ function garantirFontes() {
     });
   };
 
-  if (!arvoreCategorias) {
+  if (!arvoreCategorias || !arvoreCategorias.length) {
     carregarArvore()
       .then((a) => { if (a && a.length) repintar(); })
-      .catch(() => { /* sem árvore: seguem histórico e opções do formulário */ });
+      .catch(() => { /* sem árvore: seguem histórico, cache e formulário */ });
   }
 
-  if (!paresHistoricos) {
+  if (!paresHistoricos || !paresHistoricos.size) {
     carregarParesHistoricos()
       .then((m) => { if (m && m.size) repintar(); })
-      .catch(() => { /* sem histórico: seguem árvore e opções do formulário */ });
+      .catch(() => { /* sem histórico: seguem árvore, cache e formulário */ });
   }
 }
 
