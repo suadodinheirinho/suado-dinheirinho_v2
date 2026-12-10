@@ -23,8 +23,11 @@
 // idêntico ao rótulo da opção para casar no filtro e no formulário.
 // No formulário, o value de cada opção é o ID da categoria (ou da subcategoria)
 // e o texto é "ícone + descrição". A lista de subcategorias é filtrada pelo id
-// da categoria escolhida, lendo a árvore de categorias (presets.js ou
-// categorias.json) e usando os lançamentos apenas como complemento.
+// da categoria escolhida e vem de três fontes somadas: a árvore de categorias
+// (presets.js ou categorias.json), o histórico de pares categoria→subcategoria
+// colhido dos lançamentos dos últimos 24 meses e as opções que o formulario.js
+// já montou. Nenhuma fonte sozinha zera a lista, e o select nunca é apagado
+// quando todas falham.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -1549,24 +1552,78 @@ function idDe(obj, chaves) {
   return escalar(pegar(obj, chaves, ''));
 }
 
+// Localiza um select pelo texto do rótulo. É a rede de segurança para quando
+// o formulario.js usa um atributo que não está nas listas acima: sem isso o
+// código não achava o campo e a lista nunca era preenchida.
+function acharSelectPorRotulo(raiz, texto) {
+  if (!raiz) return null;
+
+  const alvo = normalizarNome(texto);
+  const labels = Array.from(raiz.querySelectorAll('label'));
+
+  const controle = (lb) => {
+    const dentro = lb.querySelector('select');
+    if (dentro) return dentro;
+
+    const id = lb.getAttribute('for');
+    if (!id) return null;
+
+    const el = raiz.querySelector('[id="' + String(id).replace(/"/g, '\\"') + '"]');
+    return el && el.tagName === 'SELECT' ? el : null;
+  };
+
+  // Primeiro o rótulo exato, para "Categoria" não casar com "Subcategoria".
+  for (let i = 0; i < labels.length; i += 1) {
+    if (normalizarNome(labels[i].textContent) !== alvo) continue;
+    const el = controle(labels[i]);
+    if (el) return el;
+  }
+
+  for (let i = 0; i < labels.length; i += 1) {
+    if (normalizarNome(labels[i].textContent).indexOf(alvo) < 0) continue;
+    const el = controle(labels[i]);
+    if (el) return el;
+  }
+
+  const sels = Array.from(raiz.querySelectorAll('select'));
+  for (let i = 0; i < sels.length; i += 1) {
+    const nome = normalizarNome(sels[i].getAttribute('name') || '');
+    const id = normalizarNome(sels[i].id || '');
+    if (nome.indexOf(alvo) >= 0 || id.indexOf(alvo) >= 0) return sels[i];
+  }
+
+  return null;
+}
+
 // Procura primeiro dentro do modal do formulário, para não confundir com os
 // seletores da barra de filtros, que têm atributos parecidos.
-function acharSelect(lista) {
+function acharSelect(chaves, rotulo) {
   const raiz = document.getElementById('form-transacao');
 
   if (raiz) {
-    for (let i = 0; i < lista.length; i += 1) {
-      const el = raiz.querySelector(lista[i]);
+    for (let i = 0; i < chaves.length; i += 1) {
+      const el = raiz.querySelector(chaves[i]);
       if (el) return el;
     }
+
+    const porRotulo = acharSelectPorRotulo(raiz, rotulo);
+    if (porRotulo) return porRotulo;
   }
 
-  for (let i = 0; i < lista.length; i += 1) {
-    const el = document.querySelector(lista[i]);
+  for (let i = 0; i < chaves.length; i += 1) {
+    const el = document.querySelector(chaves[i]);
     if (el) return el;
   }
 
   return null;
+}
+
+function acharCategoriaSelect() {
+  return acharSelect(SEL_CAT_FORM, 'Categoria');
+}
+
+function acharSubcategoriaSelect() {
+  return acharSelect(SEL_SUB_FORM, 'Subcategoria');
 }
 
 function opcao(valor, rotulo, selecionado) {
@@ -1780,19 +1837,56 @@ function acharNoArvore(valor) {
     chaveCategoria(c.id) === alvo || chaveCategoria(c.nome) === alvo) || null;
 }
 
-// Dispara a leitura da árvore e repinta os selects quando ela chega.
-function garantirArvore() {
-  if (arvoreCategorias) return;
+/* ---- histórico: pares categoria → subcategoria ---- */
 
-  carregarArvore()
-    .then(() => {
-      if (!arvoreCategorias || !arvoreCategorias.length) return;
-      comTrava(() => {
-        preencherCategoriasForm();
-        preencherSubcategoriasForm();
-      });
-    })
-    .catch(() => { /* sem árvore: fica o que o formulario.js montou */ });
+// Mapa chaveCategoria(categoria) → [{ id, nome }]. Colhido dos lançamentos dos
+// últimos 24 meses, uma única vez. É a fonte que salva a lista quando a árvore
+// de categorias não carrega.
+let paresHistoricos = null;
+let paresPromessa = null;
+
+function colherPares(dado) {
+  const mapa = new Map();
+
+  lista(dado, ['transacoes', 'transferencias', 'itens', 'dados', 'registros', 'rows'])
+    .forEach((t) => {
+      const cat = String(pegar(t, ['categoria_text', 'categoria', 'categoria_nome'], '') || '');
+      const sub = String(pegar(t, ['subcategoria_text', 'subcategoria', 'subcategoria_nome'], '') || '');
+      if (!cat || !sub) return;
+
+      const k = chaveCategoria(cat);
+      if (!k) return;
+
+      if (!mapa.has(k)) mapa.set(k, []);
+      const arr = mapa.get(k);
+      if (arr.some((s) => chaveCategoria(s.nome) === chaveCategoria(sub))) return;
+
+      arr.push({ id: String(pegar(t, ['subcategoria_id'], '') || sub), nome: sub });
+    });
+
+  return mapa;
+}
+
+async function carregarParesHistoricos() {
+  if (paresHistoricos) return paresHistoricos;
+  if (paresPromessa) return paresPromessa;
+
+  paresPromessa = (async () => {
+    const mapa = new Map();
+
+    try {
+      const hoje = new Date();
+      const fim = iso(hoje);
+      const ini = iso(new Date(hoje.getFullYear() - 2, hoje.getMonth(), 1));
+      const brutos = await carregarTodos(ini, fim);
+      colherPares(brutos).forEach((v, k) => mapa.set(k, v));
+    } catch (e) { /* sem histórico: seguem a árvore e as opções do formulário */ }
+
+    paresHistoricos = mapa;
+    return mapa;
+  })();
+
+  return paresPromessa;
 }
 
 /* ---- opções: texto "ícone + descrição", value = id ---- */
@@ -1805,7 +1899,7 @@ function nomeLimpo(texto) {
   return limpo || s;
 }
 
-function comIcone(icone, rotulo) {
+function comIconeTexto(icone, rotulo) {
   const r = String(rotulo === null || rotulo === undefined ? '' : rotulo);
   if (!icone) return r;
   if (r.indexOf(icone) === 0) return r;
@@ -1846,11 +1940,44 @@ function escolherOpcao(desejado, atual, atualNome) {
   return '';
 }
 
+// Guarda as opções que o formulario.js montou, antes de qualquer reescrita.
+// É a última rede: se árvore e histórico vierem vazios, mostramos estas.
+function opcoesOriginais(selSub) {
+  if (!selSub.dataset.baseOpcoes) {
+    const arr = Array.from(selSub.options)
+      .map((o) => ({ valor: String(o.value || ''), nome: nomeLimpo(o.textContent) }))
+      .filter((o) => o.valor && o.nome &&
+        chaveCategoria(o.nome) !== chaveCategoria(ROTULO_SEM_SUBCATEGORIA));
+
+    selSub.dataset.baseOpcoes = JSON.stringify(arr);
+  }
+
+  try {
+    return JSON.parse(selSub.dataset.baseOpcoes).map((o) => ({ id: o.valor, nome: o.nome }));
+  } catch (e) {
+    return [];
+  }
+}
+
+// Recolhe as opções atuais do select quando quem escreveu foi o formulario.js.
+function capturarBase(selSub) {
+  if (!selSub) return;
+
+  const arr = Array.from(selSub.options)
+    .map((o) => ({ valor: String(o.value || ''), nome: nomeLimpo(o.textContent) }))
+    .filter((o) => o.valor && o.nome &&
+      chaveCategoria(o.nome) !== chaveCategoria(ROTULO_SEM_SUBCATEGORIA));
+
+  if (!arr.length) return;
+
+  selSub.dataset.baseOpcoes = JSON.stringify(arr);
+}
+
 // Categoria do formulário: value = id, texto = ícone + descrição.
 // Parte das opções que o formulario.js já montou (para não perder categoria
 // fora da árvore) e completa com a árvore, trocando nome por id.
 function preencherCategoriasForm() {
-  const sel = acharSelect(SEL_CAT_FORM);
+  const sel = acharCategoriaSelect();
   if (!sel) return;
 
   const atual = String(sel.value || '');
@@ -1877,12 +2004,16 @@ function preencherCategoriasForm() {
 
   (arvoreCategorias || []).forEach((c) => push(c.id, c.nome));
 
+  // Sem nada para montar, não toca no select: apagar aqui era o que deixava
+  // o campo de categoria vazio quando a árvore não carregava.
+  if (!entradas.length) return;
+
   entradas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
   const desejado = [{ valor: '', rotulo: ROTULO_SEM_CATEGORIA, nome: '' }]
     .concat(entradas.map((e) => ({
       valor: e.id,
-      rotulo: comIcone(iconeCategoria(e.nome), e.nome),
+      rotulo: comIconeTexto(iconeCategoria(e.nome), e.nome),
       nome: e.nome
     })));
 
@@ -1902,39 +2033,36 @@ function preencherCategoriasForm() {
   sel.dataset.assinaturaCat = assinatura;
 }
 
-// Subcategorias do formulário: value = id da subcategoria, texto = ícone +
-// descrição, e a lista é filtrada pelo id da categoria escolhida.
-// Os lançamentos do período entram apenas como complemento.
-function preencherSubcategoriasForm() {
-  const selCat = acharSelect(SEL_CAT_FORM);
-  const selSub = acharSelect(SEL_SUB_FORM);
-  if (!selSub) return;
-
-  const catId = selCat ? String(selCat.value || '') : '';
-  const catNome = selCat ? nomeDaOpcao(selCat, catId) : '';
-
-  const atual = String(selSub.value || '');
-  const atualNome = nomeDaOpcao(selSub, atual);
-
-  const no = acharNoArvore(catId) || acharNoArvore(catNome);
-
-  const lista = [];
+// Subcategorias conhecidas de uma categoria, somando as três fontes.
+function subcategoriasConhecidas(catId, catNome) {
+  const out = [];
+  const vistos = new Set();
 
   const push = (id, nome) => {
-    const nomeFinal = String(nome || '').trim();
-    if (!nomeFinal) return;
+    const n = String(nome || '').trim();
+    if (!n) return;
 
-    const chave = chaveCategoria(nomeFinal);
-    if (!chave) return;
-    if (lista.some((s) => chaveCategoria(s.nome) === chave)) return;
+    const k = chaveCategoria(n);
+    if (!k || vistos.has(k)) return;
 
-    lista.push({ id: String(id || nomeFinal), nome: nomeFinal });
+    vistos.add(k);
+    out.push({ id: String(id || n), nome: n });
   };
 
+  const no = acharNoArvore(catId) || acharNoArvore(catNome);
   if (no) {
     no.subcategorias
       .filter((s) => !s.categoriaId || chaveCategoria(s.categoriaId) === chaveCategoria(no.id))
       .forEach((s) => push(s.id, s.nome));
+  }
+
+  if (paresHistoricos) {
+    [chaveCategoria(catId), chaveCategoria(catNome)]
+      .filter(Boolean)
+      .forEach((k) => {
+        const arr = paresHistoricos.get(k);
+        if (arr) arr.forEach((s) => push(s.id, s.nome));
+      });
   }
 
   if (catNome) {
@@ -1947,17 +2075,48 @@ function preencherSubcategoriasForm() {
     });
   }
 
+  return out;
+}
+
+// Subcategorias do formulário: value = id da subcategoria, texto = ícone +
+// descrição, e a lista é filtrada pelo id da categoria escolhida.
+// Nunca apaga o select quando não há nada para montar.
+function preencherSubcategoriasForm() {
+  const selCat = acharCategoriaSelect();
+  const selSub = acharSubcategoriaSelect();
+  if (!selSub) return;
+
+  const catId = selCat ? String(selCat.value || '') : '';
+  const catNome = selCat ? nomeDaOpcao(selCat, catId) : '';
+
+  const atual = String(selSub.value || '');
+  const atualNome = nomeDaOpcao(selSub, atual);
+
+  let lista = catId ? subcategoriasConhecidas(catId, catNome) : [];
+
+  // Última rede: as opções que o formulario.js já tinha colocado no campo.
+  if (catId && !lista.length) lista = opcoesOriginais(selSub);
+
   lista.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
   const desejado = [{ valor: '', rotulo: ROTULO_SEM_SUBCATEGORIA, nome: '' }]
     .concat(lista.map((s) => ({
       valor: s.id,
-      rotulo: comIcone(iconeCategoria(s.nome), s.nome),
+      rotulo: comIconeTexto(iconeCategoria(s.nome), s.nome),
       nome: s.nome
     })));
 
+  // A subcategoria do lançamento em edição é preservada mesmo fora da lista.
+  if (atual && atualNome && !desejado.some((o) => o.valor === atual)) {
+    desejado.push({
+      valor: atual,
+      rotulo: comIconeTexto(iconeCategoria(atualNome), atualNome),
+      nome: atualNome
+    });
+  }
+
   const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
-  const desabilitado = !catId || lista.length === 0;
+  const desabilitado = !catId;
 
   if (selSub.dataset.assinatura === assinatura && selSub.disabled === desabilitado) return;
 
@@ -1981,8 +2140,8 @@ let obsSub = null;
 // Observa as opções dos dois selects. O formulario.js repovoa a categoria
 // depois de abrir o modal, e é aqui que os values viram ids de novo.
 function vigiarOpcoesForm() {
-  const selCat = acharSelect(SEL_CAT_FORM);
-  const selSub = acharSelect(SEL_SUB_FORM);
+  const selCat = acharCategoriaSelect();
+  const selSub = acharSubcategoriaSelect();
 
   if (selCat && (!obsCat || obsCat.__alvo !== selCat)) {
     if (obsCat) obsCat.disconnect();
@@ -2004,6 +2163,7 @@ function vigiarOpcoesForm() {
 
     obsSub = new MutationObserver(() => {
       if (escrevendoForm) return;
+      capturarBase(selSub);
       comTrava(preencherSubcategoriasForm);
     });
 
@@ -2012,9 +2172,32 @@ function vigiarOpcoesForm() {
   }
 }
 
+// Dispara a leitura da árvore e do histórico e repinta os selects quando
+// qualquer uma das duas chega.
+function garantirFontes() {
+  const repintar = () => {
+    comTrava(() => {
+      preencherCategoriasForm();
+      preencherSubcategoriasForm();
+    });
+  };
+
+  if (!arvoreCategorias) {
+    carregarArvore()
+      .then((a) => { if (a && a.length) repintar(); })
+      .catch(() => { /* sem árvore: seguem histórico e opções do formulário */ });
+  }
+
+  if (!paresHistoricos) {
+    carregarParesHistoricos()
+      .then((m) => { if (m && m.size) repintar(); })
+      .catch(() => { /* sem histórico: seguem árvore e opções do formulário */ });
+  }
+}
+
 // Liga o evento uma única vez e repinta as duas listas.
 function ligarCategoriaForm() {
-  const selCat = acharSelect(SEL_CAT_FORM);
+  const selCat = acharCategoriaSelect();
 
   if (selCat && selCat.dataset.ligado !== '1') {
     selCat.dataset.ligado = '1';
@@ -2024,7 +2207,7 @@ function ligarCategoriaForm() {
   }
 
   vigiarOpcoesForm();
-  garantirArvore();
+  garantirFontes();
 
   comTrava(() => {
     preencherCategoriasForm();
@@ -2050,6 +2233,7 @@ function vigiarFormularioCategoria() {
       ligarCategoriaForm();
       setTimeout(ligarCategoriaForm, 120);
       setTimeout(ligarCategoriaForm, 400);
+      setTimeout(ligarCategoriaForm, 900);
       return;
     }
 
