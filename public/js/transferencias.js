@@ -9,9 +9,9 @@
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 // As faturas são montadas a partir de app_cartao_faturas (mesma fonte da aba
 // Cartões), e não dependem de cartao_id no retorno de web_listar_transacoes.
-// O rótulo da fatura usa o vencimento real do cartão, mas a data da linha passa
-// a ser a do último pagamento registrado: a fatura sai do vencimento e aparece
-// no dia em que o dinheiro saiu da conta.
+// A data da linha da fatura é SEMPRE o vencimento do ciclo: pagar, pagar em
+// parte ou desfazer pagamento não move a linha de lugar. O dia do pagamento
+// aparece apenas como "pago em" no detalhe e na lista de pagamentos.
 // O switch da fatura abre o modal de pagamento parcial: aceita valor livre,
 // conta de origem e data do pagamento, acumula em web_cartao_fatura_pagamentos
 // e só quita o ciclo quando a soma alcança o total. O saldo desconta o que já
@@ -675,7 +675,8 @@ function faturaQuitada(t) {
   return total > 0 && pagoFatura(t) >= total - 0.01;
 }
 
-// Último pagamento registrado da fatura: define a data da linha na tabela.
+// Último pagamento registrado da fatura. Serve só para o "pago em" do detalhe:
+// a data da linha na tabela é sempre o vencimento.
 function dataPagamentoFatura(t) {
   const info = estado.pagamentosFatura[String(t.id)];
   const listaPag = (info && info.pagamentos) || (t.fatura && t.fatura.pagamentos) || [];
@@ -1139,11 +1140,10 @@ async function carregarFaturas() {
 
   await carregarPagamentosFaturas(saida);
 
-  // A linha da fatura passa a ser datada pelo último pagamento registrado:
-  // assim ela sai do vencimento e aparece no dia em que o dinheiro saiu.
+  // A data da linha permanece o vencimento: pagar ou desfazer pagamento não
+  // move a fatura de lugar. O dia do pagamento fica só no detalhe.
   saida.forEach((t) => {
-    const dia = dataPagamentoFatura(t);
-    if (dia) t.data = dia;
+    t.data = t.fatura.vencimento;
   });
 }
 
@@ -1386,7 +1386,7 @@ function dentroPeriodo(data) {
 }
 
 // Lista exibida na tabela: as faturas vêm de estado.faturas e entram no
-// período pela data do pagamento (ou pelo vencimento, quando não há pagamento).
+// período pelo vencimento, que é a data da linha.
 function filtrarTabela() {
   const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
 
@@ -3609,9 +3609,8 @@ async function pagarFaturaParcial() {
 
     aplicarPagamentoFatura(t, dado);
 
-    // A linha sai do vencimento e passa a aparecer no dia do pagamento.
-    const dia = dataPagamentoFatura(t);
-    if (dia) t.data = dia;
+    // A data da linha continua sendo o vencimento: o pagamento não a move.
+    t.data = t.fatura.vencimento;
 
     estado.erro = null;
     estado.erroCodigo = null;
@@ -3646,8 +3645,8 @@ async function desfazerPagamentoFatura() {
 
     aplicarPagamentoFatura(t, dado);
 
-    const dia = dataPagamentoFatura(t);
-    t.data = dia || t.fatura.vencimento;
+    // Desfazer também não move a linha: ela segue no vencimento.
+    t.data = t.fatura.vencimento;
 
     estado.erro = null;
     estado.erroCodigo = null;
