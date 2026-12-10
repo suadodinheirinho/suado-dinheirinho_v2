@@ -138,11 +138,51 @@ function cartaoDaForma(forma) {
 
 const GRUPO_POR_TIPO = { receita: 'receitas', despesa: 'despesas' };
 
+const CHAVES_NOME = ['nome', 'rotulo', 'titulo', 'label', 'descricao', 'name', 'texto'];
+const CHAVES_ID = ['chave', 'valor', 'value', 'slug', 'codigo', 'id'];
+const CHAVES_ICONE = ['icone', 'icone_emoji', 'emoji', 'icon'];
+
+function textoDe(obj, chaves, padrao) {
+  const v = pegar(obj, chaves, padrao);
+  if (v === null || v === undefined || v === '') return padrao;
+  return String(v);
+}
+
+function bonito(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(^|\s)\S/g, (m) => m.toLocaleUpperCase('pt-BR'));
+}
+
+function normalizarCategoria(c) {
+  if (typeof c === 'string' || typeof c === 'number') {
+    const t = String(c);
+    return { chave: t, nome: bonito(t), icone: '' };
+  }
+  const chave = textoDe(c, CHAVES_ID, '');
+  const nome = textoDe(c, CHAVES_NOME, '') || bonito(chave);
+  const icone = textoDe(c, CHAVES_ICONE, '');
+  return { chave, nome, icone };
+}
+
 function gruposDoTipo(tipo) {
-  const grupos = arvoreCategorias();
   const alvo = GRUPO_POR_TIPO[tipo] || '';
   if (!alvo) return [];
-  return grupos.filter((g) => g.chave === alvo);
+
+  const arvore = lista(arvoreCategorias(), ['grupos', 'categorias', 'itens', 'arvore'], []);
+
+  return arvore
+    .filter((g) => String(pegar(g, CHAVES_ID, '')) === alvo)
+    .map((g) => ({
+      chave: alvo,
+      nome: textoDe(g, CHAVES_NOME, '') || (alvo === 'receitas' ? 'Receitas' : 'Despesas'),
+      categorias: lista(g, ['categorias', 'itens', 'filhos', 'children', 'items'], [])
+        .map(normalizarCategoria)
+        .filter((c) => c.chave)
+    }))
+    .filter((g) => g.categorias.length);
 }
 
 function opcoesCategoria(tipo) {
@@ -160,8 +200,15 @@ function opcoesCategoria(tipo) {
   return '<option value="">Sem categoria</option>' + blocos;
 }
 
+function subcategoriasNormalizadas(tipo, chave) {
+  if (!chave) return [];
+  return subcategoriasDe(tipo, chave)
+    .map(normalizarCategoria)
+    .filter((s) => s.chave);
+}
+
 function opcoesSubcategoria(tipo, chave) {
-  const subs = subcategoriasDe(tipo, chave);
+  const subs = subcategoriasNormalizadas(tipo, chave);
   if (!subs.length) return '<option value="">Sem subcategoria</option>';
   return '<option value="">Sem subcategoria</option>' +
     subs.map((s) => '<option value="' + esc(s.chave) + '">' + esc(s.nome) + '</option>').join('');
