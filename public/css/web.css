@@ -3793,3 +3793,20 @@ span#user-avatar{
   .fatura-pag__conta { grid-area: conta; }
 }
 
+/* parcelamento */
+.parcelamento{display:block}
+.parcelamento__grade{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+}
+.parcelamento__grade > .campo{min-width:0}
+.parcelamento__resumo{
+  margin:8px 0 0;font-size:11.5px;line-height:1.4;
+  color:var(--texto-4);overflow-wrap:anywhere;
+}
+.parcelamento__resumo--ok{color:var(--texto-2)}
+
+@media (max-width:560px){
+  .parcelamento__grade{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .parcelamento__grade > .campo:last-child{grid-column:1 / -1}
+}
