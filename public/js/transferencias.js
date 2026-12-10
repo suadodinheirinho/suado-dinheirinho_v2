@@ -1999,9 +1999,22 @@ async function carregarArvore(forcar) {
   arvorePromessa = (async () => {
     let achada = [];
 
+    // presets.js é a fonte primária: é o mesmo módulo que já pinta os ícones
+    // na tela, então se o ícone da categoria aparece, a árvore está aqui.
+    // O import é dinâmico e cada função é checada antes de chamar: um
+    // presets.js antigo, sem arvorePlana, não derruba o módulo inteiro.
     try {
       const mod = await import('./presets.js');
-      achada = acharArvoreNoModulo(mod);
+
+      if (mod && typeof mod.preCarregarPresets === 'function') {
+        await mod.preCarregarPresets();
+      }
+
+      if (mod && typeof mod.arvorePlana === 'function') {
+        achada = normalizarArvore(mod.arvorePlana());
+      }
+
+      if (!achada.length) achada = acharArvoreNoModulo(mod);
     } catch (e) {
       achada = [];
     }
@@ -4127,6 +4140,13 @@ export async function renderTransferencias(ctx) {
 
   definirBancoFiltro(estado.banco);
   pintarTabela();
+
+  definirBancoFiltro(estado.banco);
+  pintarTabela();
+
+  // Aquece a árvore de categorias enquanto a tabela carrega: quando o
+  // formulário abrir, as subcategorias já estão em memória.
+  carregarArvore().catch(() => { /* sem árvore: seguem histórico e cache */ });
 
   try {
     // Sem filtro de banco na chamada: compra de cartão não tem banco_id e o

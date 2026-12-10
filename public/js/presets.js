@@ -1,10 +1,12 @@
 // public/js/presets.js
 // Presets carregados em runtime de data/bancos_presets.json e data/categorias.json.
 // Nenhum dado é copiado para o código: o módulo só indexa e resolve.
-
-const BASE = new URL('.', document.baseURI);
-const URL_BANCOS = new URL('data/bancos_presets.json', BASE).href;
-const URL_CATEGORIAS = new URL('data/categorias.json', BASE).href;
+// Os caminhos são resolvidos a partir de import.meta.url, o próprio arquivo, e
+// não de document.baseURI: assim funcionam na raiz e em subpasta (GitHub Pages
+// de projeto, /app/, etc.), que era o que quebrava o fetch em produção.
+// A carga tem nova tentativa: uma falha de rede não congela o módulo vazio.
+// arvorePlana() entrega a lista plana de categorias com subcategorias dentro,
+// no formato que o transferencias.js consome, para não existirem duas árvores.
 
 const EXTRAS_CATEGORIA = {
   receitas: '🟩',
@@ -16,7 +18,6 @@ const EXTRAS_CATEGORIA = {
 // Acentuação das palavras que aparecem nas chaves do categorias.json.
 // A lista de categorias continua vindo do JSON; aqui só se corrige a grafia.
 const ACENTOS = {
-  assalariado: 'assalariado',
   autonomo: 'autônomo',
   prestacao: 'prestação',
   servicos: 'serviços',
@@ -37,14 +38,35 @@ const ACENTOS = {
   domesticos: 'domésticos',
   duraveis: 'duráveis',
   transferencias: 'transferências',
+  gas: 'gás',
   saas: 'SaaS'
 };
+
+// Caminhos candidatos, do mais provável ao mais defensivo. Resolvidos contra
+// import.meta.url: '../data/...' a partir de /js/presets.js cai em /data/...
+const CAMINHOS_BANCOS = [
+  '../data/bancos_presets.json',
+  './data/bancos_presets.json',
+  '/data/bancos_presets.json'
+];
+
+const CAMINHOS_CATEGORIAS = [
+  '../data/categorias.json',
+  './data/categorias.json',
+  '/data/categorias.json',
+  '../categorias.json',
+  '/categorias.json'
+];
 
 let mapaBancos = null;
 let mapaCategorias = null;
 let mapaRotulos = null;
 let dadosCategorias = null;
 let carregando = null;
+let ultimaTentativa = 0;
+
+// Depois deste intervalo, uma carga já concluída é refeita sob demanda.
+const ESPERA = 15000;
 
 function normalizarSlug(v) {
   return String(v === null || v === undefined ? '' : v)
@@ -67,9 +89,31 @@ function rotuloDeSlug(slug) {
 }
 
 async function baixar(url) {
-  const resp = await fetch(url, { credentials: 'omit' });
+  const resp = await fetch(url, { credentials: 'omit', cache: 'no-store' });
   if (!resp.ok) throw new Error(url + ' → HTTP ' + resp.status);
   return resp.json();
+}
+
+// Tenta cada caminho em ordem e devolve o primeiro que responder JSON.
+async function baixarPrimeiro(caminhos) {
+  let ultimo = null;
+
+  for (let i = 0; i < caminhos.length; i += 1) {
+    let url = caminhos[i];
+    try {
+      url = new URL(caminhos[i], import.meta.url).href;
+    } catch (e) {
+      /* mantém o caminho cru */
+    }
+
+    try {
+      return await baixar(url);
+    } catch (e) {
+      ultimo = e;
+    }
+  }
+
+  throw ultimo || new Error('nenhum caminho disponível');
 }
 
 function indexarBancos(dado) {
@@ -126,28 +170,59 @@ function indexarCategorias(dado) {
   return { icones, rotulos };
 }
 
-export function preCarregarPresets() {
+export function preCarregarPresets(forcar) {
   if (carregando) return carregando;
 
-  carregando = Promise.allSettled([baixar(URL_BANCOS), baixar(URL_CATEGORIAS)])
-    .then(([b, c]) => {
-      mapaBancos = b.status === 'fulfilled' ? indexarBancos(b.value) : new Map();
+  const agora = Date.now();
+  const pronto = Boolean(mapaCategorias && dadosCategorias);
 
-      dadosCategorias = c.status === 'fulfilled' && c.value && typeof c.value === 'object'
-        ? c.value
-        : null;
+  if (!forcar && pronto && (agora - ultimaTentativa) < ESPERA) {
+    return Promise.resolve({
+      bancos: mapaBancos ? mapaBancos.size : 0,
+      categorias: mapaCategorias.size
+    });
+  }
 
-      const cats = c.status === 'fulfilled'
-        ? indexarCategorias(c.value)
-        : indexarCategorias(null);
+  ultimaTentativa = agora;
 
+  const tarefa = (async () => {
+    const [b, c] = await Promise.allSettled([
+      baixarPrimeiro(CAMINHOS_BANCOS),
+      baixarPrimeiro(CAMINHOS_CATEGORIAS)
+    ]);
+
+    if (b.status === 'fulfilled') {
+      mapaBancos = indexarBancos(b.value);
+    } else {
+      if (!mapaBancos) mapaBancos = new Map();
+      console.warn('[presets] bancos indisponíveis:', b.reason && b.reason.message);
+    }
+
+    if (c.status === 'fulfilled' && c.value && typeof c.value === 'object') {
+      dadosCategorias = c.value;
+      const cats = indexarCategorias(c.value);
       mapaCategorias = cats.icones;
       mapaRotulos = cats.rotulos;
+    } else {
+      // Só cai nos extras se nunca houve carga boa: uma falha posterior não
+      // apaga a árvore que já estava em memória.
+      if (!dadosCategorias) {
+        const cats = indexarCategorias(null);
+        mapaCategorias = cats.icones;
+        mapaRotulos = cats.rotulos;
+      }
+      console.warn('[presets] categorias indisponíveis:',
+        c.status === 'rejected' ? (c.reason && c.reason.message) : 'resposta vazia');
+    }
 
-      return { bancos: mapaBancos.size, categorias: mapaCategorias.size };
-    });
+    return { bancos: mapaBancos.size, categorias: mapaCategorias.size };
+  })();
 
-  return carregando;
+  carregando = tarefa;
+
+  return tarefa.finally(() => {
+    if (carregando === tarefa) carregando = null;
+  });
 }
 
 export function bancoPreset(nome) {
@@ -176,17 +251,38 @@ export function rotuloCategoria(valor) {
   return rotuloDeSlug(chave);
 }
 
+// Raiz da aplicação, um nível acima deste módulo (/js/presets.js → /).
+function raizApp() {
+  try {
+    return new URL('../', import.meta.url);
+  } catch (e) {
+    return null;
+  }
+}
+
 export function caminhoLogo(valor) {
   const s = String(valor === null || valor === undefined ? '' : valor).trim();
   if (!s) return '';
   if (/^(https?:)?\/\//i.test(s) || s.indexOf('data:') === 0) return s;
 
   const rel = s.replace(/^\.?\//, '');
+  const raiz = raizApp();
+
+  // Resolve contra a raiz do app, e não contra a raiz do domínio: em GitHub
+  // Pages de projeto o caminho absoluto '/logos/x.png' aponta para fora do repo.
+  if (raiz) {
+    try {
+      return new URL(rel, raiz).href;
+    } catch (e) {
+      /* cai no absoluto */
+    }
+  }
+
   return '/' + rel.split('/').map((p) => encodeURIComponent(p)).join('/');
 }
 
 // Árvore de grupos → categorias → subcategorias, montada a partir do categorias.json.
-// Usada pelos filtros dinâmicos da tela de Transações.
+// Mantida para quem já consome este formato.
 export function arvoreCategorias() {
   if (!dadosCategorias) return [];
 
@@ -220,14 +316,64 @@ export function arvoreCategorias() {
   });
 }
 
+// Lista plana: [{ id, nome, icone, grupo, subcategorias: [{ id, nome, categoriaId }] }].
+// É o formato que o transferencias.js consome, para não existirem duas árvores.
+export function arvorePlana() {
+  if (!dadosCategorias) return [];
+
+  const saida = [];
+
+  Object.keys(dadosCategorias).forEach((grupoChave) => {
+    const bloco = dadosCategorias[grupoChave] && typeof dadosCategorias[grupoChave] === 'object'
+      ? dadosCategorias[grupoChave]
+      : {};
+    const cats = bloco.categorias && typeof bloco.categorias === 'object' ? bloco.categorias : {};
+    const grupo = normalizarSlug(grupoChave);
+
+    Object.keys(cats).forEach((catChave) => {
+      const c = cats[catChave] && typeof cats[catChave] === 'object' ? cats[catChave] : {};
+      const id = normalizarSlug(catChave);
+      const subs = Array.isArray(c.subcategorias) ? c.subcategorias : [];
+
+      saida.push({
+        id,
+        nome: rotuloCategoria(id),
+        icone: String(c.icon || iconeCategoria(id)),
+        grupo,
+        subcategorias: subs.map((s) => {
+          const chaveSub = normalizarSlug(s);
+          return {
+            id: chaveSub,
+            nome: rotuloDeSlug(chaveSub),
+            categoriaId: id
+          };
+        })
+      });
+    });
+  });
+
+  return saida;
+}
+
+// Subcategorias de uma categoria. Devolve id/nome e também chave/rotulo, para
+// não quebrar quem já lia o formato antigo.
 export function subcategoriasDe(categoria) {
   const chave = normalizarSlug(categoria);
   if (!chave) return [];
 
   const grupos = arvoreCategorias();
+
   for (let i = 0; i < grupos.length; i += 1) {
     const achou = grupos[i].categorias.find((c) => c.chave === chave);
-    if (achou) return achou.subcategorias;
+    if (!achou) continue;
+
+    return achou.subcategorias.map((s) => ({
+      id: s.chave,
+      nome: s.rotulo,
+      chave: s.chave,
+      rotulo: s.rotulo,
+      categoriaId: chave
+    }));
   }
 
   return [];
