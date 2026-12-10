@@ -415,125 +415,6 @@ function montarRateio() {
   resumoRateio();
 }
 
-/* ==== calculadora ==== */
-
-function avaliar(expr) {
-  const s = String(expr || '').replace(/,/g, '.').replace(/\s+/g, '');
-  if (!s) return null;
-
-  let i = 0;
-  const erro = () => { throw new Error('expressão inválida'); };
-
-  function numero() {
-    const ini = i;
-    while (i < s.length && /[0-9.]/.test(s[i])) i += 1;
-    if (ini === i) erro();
-    const v = Number(s.slice(ini, i));
-    if (!Number.isFinite(v)) erro();
-    return v;
-  }
-
-  function fator() {
-    if (s[i] === '(') {
-      i += 1;
-      const v = soma();
-      if (s[i] !== ')') erro();
-      i += 1;
-      return v;
-    }
-    if (s[i] === '-') { i += 1; return -fator(); }
-    if (s[i] === '+') { i += 1; return fator(); }
-    return numero();
-  }
-
-  function potencia() {
-    let v = fator();
-    while (s[i] === '%') { i += 1; v = v / 100; }
-    return v;
-  }
-
-  function produto() {
-    let v = potencia();
-    while (s[i] === '*' || s[i] === '/') {
-      const op = s[i];
-      i += 1;
-      const d = potencia();
-      v = op === '*' ? v * d : (d === 0 ? NaN : v / d);
-    }
-    return v;
-  }
-
-  function soma() {
-    let v = produto();
-    while (s[i] === '+' || s[i] === '-') {
-      const op = s[i];
-      i += 1;
-      const d = produto();
-      v = op === '+' ? v + d : v - d;
-    }
-    return v;
-  }
-
-  try {
-    const r = soma();
-    if (i !== s.length) return null;
-    return Number.isFinite(r) ? r : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function atualizarCalculadora() {
-  const visor = el('ft-calc-visor');
-  const parcial = el('ft-calc-parcial');
-  if (!visor) return;
-
-  const expr = visor.value || '';
-  if (!parcial) return;
-
-  const r = avaliar(expr);
-  parcial.textContent = r === null ? '—' : brl(r);
-}
-
-function abrirCalculadora() {
-  const painel = el('ft-calculadora');
-  const visor = el('ft-calc-visor');
-  const entrada = campo('valor');
-  if (!painel || !visor) return;
-
-  painel.hidden = false;
-  if (entrada) entrada.readOnly = true;
-
-  if (!visor.value && entrada && entrada.value) {
-    visor.value = String(entrada.value).replace(/\./g, '').replace(',', '.');
-  }
-
-  atualizarCalculadora();
-  visor.focus();
-}
-
-function fecharCalculadora() {
-  const painel = el('ft-calculadora');
-  const entrada = campo('valor');
-  if (painel) painel.hidden = true;
-  if (entrada) entrada.readOnly = false;
-}
-
-function aplicarCalculadora() {
-  const visor = el('ft-calc-visor');
-  const entrada = campo('valor');
-  if (!visor || !entrada) return;
-
-  const r = avaliar(visor.value);
-  if (r === null) return;
-
-  entrada.value = textoNumero(r);
-  fecharCalculadora();
-  distribuirIgual();
-  resumoParcelamento();
-  sincronizarTotal();
-}
-
 /* ==== montagem ==== */
 
 function montar() {
@@ -574,46 +455,8 @@ function montar() {
 
             <div class="campo">
               <label for="ft-valor">Valor</label>
-              <div class="valor-campo">
-                <input id="ft-valor" name="valor" type="text" inputmode="decimal"
-                       autocomplete="off" placeholder="0,00">
-                <button type="button" class="valor-campo__calc" id="ft-calc"
-                        aria-label="Abrir calculadora" aria-expanded="false">=</button>
-              </div>
-
-              <div class="calculadora" id="ft-calculadora" hidden>
-                <div class="calculadora__visor">
-                  <input id="ft-calc-visor" type="text" inputmode="text" autocomplete="off"
-                         spellcheck="false" placeholder="0">
-                  <p class="calculadora__parcial" id="ft-calc-parcial">—</p>
-                </div>
-                <div class="calculadora__teclas">
-                  <button type="button" data-calc="limpar">C</button>
-                  <button type="button" data-calc="(">(</button>
-                  <button type="button" data-calc=")">)</button>
-                  <button type="button" data-calc="/">÷</button>
-                  <button type="button" data-calc="7">7</button>
-                  <button type="button" data-calc="8">8</button>
-                  <button type="button" data-calc="9">9</button>
-                  <button type="button" data-calc="*">×</button>
-                  <button type="button" data-calc="4">4</button>
-                  <button type="button" data-calc="5">5</button>
-                  <button type="button" data-calc="6">6</button>
-                  <button type="button" data-calc="-">−</button>
-                  <button type="button" data-calc="1">1</button>
-                  <button type="button" data-calc="2">2</button>
-                  <button type="button" data-calc="3">3</button>
-                  <button type="button" data-calc="+">+</button>
-                  <button type="button" data-calc="0">0</button>
-                  <button type="button" data-calc=",">,</button>
-                  <button type="button" data-calc="apagar">⌫</button>
-                  <button type="button" data-calc="igual">=</button>
-                </div>
-                <div class="calculadora__acoes">
-                  <button type="button" class="botao botao--fantasma" data-calc="cancelar">Cancelar</button>
-                  <button type="button" class="botao botao--primario" data-calc="usar">Usar valor</button>
-                </div>
-              </div>
+              <input id="ft-valor" name="valor" type="text" inputmode="decimal"
+                     autocomplete="off" placeholder="0,00">
             </div>
 
             <div class="campo">
@@ -688,6 +531,9 @@ function montar() {
   const host = document.body;
   if (!host) return;
   host.insertAdjacentHTML('beforeend', html);
+
+  const selParcelas = el('ft-parcelas');
+  if (selParcelas) preencherParcelas(selParcelas);
 }
 
 /* ==== abertura e preenchimento ==== */
@@ -777,7 +623,6 @@ export async function abrirFormulario({ item = null, onSalvo = null } = {}) {
   estado.salvando = false;
 
   erro('');
-  fecharCalculadora();
 
   const titulo = el('form-titulo');
   if (titulo) titulo.textContent = item ? 'Editar lançamento' : 'Novo lançamento';
@@ -854,7 +699,6 @@ export function fecharFormulario() {
   estado.rateio = [];
 
   erro('');
-  fecharCalculadora();
 }
 
 /* ==== coleta e salvamento ==== */
@@ -979,30 +823,6 @@ function ligarEventos() {
       return;
     }
 
-    if (alvo.closest('#ft-calc')) {
-      ev.preventDefault();
-      abrirCalculadora();
-      return;
-    }
-
-    const tecla = alvo.closest('[data-calc]');
-    if (tecla) {
-      ev.preventDefault();
-      const acao = tecla.dataset.calc;
-      const visor = el('ft-calc-visor');
-      if (!visor) return;
-
-      if (acao === 'limpar') { visor.value = ''; atualizarCalculadora(); return; }
-      if (acao === 'apagar') { visor.value = visor.value.slice(0, -1); atualizarCalculadora(); return; }
-      if (acao === 'igual') { atualizarCalculadora(); return; }
-      if (acao === 'cancelar') { fecharCalculadora(); return; }
-      if (acao === 'usar') { aplicarCalculadora(); return; }
-
-      visor.value += acao;
-      atualizarCalculadora();
-      return;
-    }
-
     const marcar = alvo.getAttribute('data-rateio-marcar');
     if (marcar !== null && alvo.matches('input[type="checkbox"]')) {
       const reg = estado.rateio.find((r) => r.id === marcar);
@@ -1010,7 +830,6 @@ function ligarEventos() {
       reg.marcado = alvo.checked;
       if (!reg.marcado) reg.valor = 0;
       distribuirIgual();
-      return;
     }
   });
 
@@ -1050,7 +869,6 @@ function ligarEventos() {
     if (alvo.name === 'parcelas_total' || alvo.name === 'valor_modo') {
       sincronizarParcelamento();
       distribuirIgual();
-      return;
     }
   });
 
@@ -1104,21 +922,6 @@ function ligarEventos() {
       if (reg) alvo.value = textoNumero(percentualDe(reg));
     }
   });
-
-  const visor = el('ft-calc-visor');
-  if (visor) {
-    visor.addEventListener('input', atualizarCalculadora);
-    visor.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        aplicarCalculadora();
-      }
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        fecharCalculadora();
-      }
-    });
-  }
 
   document.addEventListener('keydown', (ev) => {
     const aberto = el('form-transacao');
