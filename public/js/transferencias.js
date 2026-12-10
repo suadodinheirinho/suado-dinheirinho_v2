@@ -1554,6 +1554,21 @@ function opcao(valor, rotulo, selecionado) {
   return o;
 }
 
+// Trava de escrita: o MutationObserver do próprio select dispara com as nossas
+// alterações. A flag é liberada no próximo tick, depois que os microtasks do
+// observer já rodaram, então a escrita nunca se realimenta.
+let escrevendoForm = false;
+
+function comTrava(fn) {
+  if (escrevendoForm) return;
+  escrevendoForm = true;
+  try {
+    fn();
+  } finally {
+    setTimeout(() => { escrevendoForm = false; }, 0);
+  }
+}
+
 // O formulário abre com o rótulo "Sem subcategoria" no campo de categoria
 // porque o placeholder da subcategoria é reaproveitado. Aqui o rótulo vazio
 // é corrigido sem tocar na lista de categorias montada pelo formulario.js.
@@ -1563,7 +1578,7 @@ function rotularVazioCategoria() {
 
   Array.from(sel.options).forEach((o) => {
     if (o.value) return;
-    if (o.textContent.trim() === ROTULO_SEM_CATEGORIA) return;
+    if (o.textContent === ROTULO_SEM_CATEGORIA) return;
     o.textContent = ROTULO_SEM_CATEGORIA;
   });
 }
@@ -1571,6 +1586,8 @@ function rotularVazioCategoria() {
 // Subcategorias do formulário: só as da categoria escolhida. O valor atual é
 // preservado mesmo quando não aparece na lista derivada dos lançamentos, para
 // não apagar a subcategoria de um lançamento em edição.
+// A assinatura evita reescrever o select quando nada mudou — sem isso o
+// observer do formulário entraria em laço.
 function preencherSubcategoriasForm() {
   const selCat = acharSelect(SEL_CAT_FORM);
   const selSub = acharSelect(SEL_SUB_FORM);
@@ -1597,18 +1614,58 @@ function preencherSubcategoriasForm() {
     lista.unshift(atual);
   }
 
-  selSub.innerHTML = '';
-  selSub.appendChild(opcao('', ROTULO_SEM_SUBCATEGORIA, !atual));
+  const desejado = [{ valor: '', rotulo: ROTULO_SEM_SUBCATEGORIA }]
+    .concat(lista.map((s) => ({ valor: s, rotulo: rotuloCategoria(s) })));
 
-  lista.forEach((s) => {
-    selSub.appendChild(opcao(
-      s,
-      rotuloCategoria(s),
-      chaveCategoria(s) === chaveCategoria(atual)
-    ));
+  const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
+  const desabilitado = !categoria || !lista.length;
+
+  if (selSub.dataset.assinatura === assinatura && selSub.disabled === desabilitado) return;
+
+  selSub.innerHTML = '';
+  desejado.forEach((o) => {
+    selSub.appendChild(opcao(o.valor, o.rotulo, chaveCategoria(o.valor) === chaveCategoria(atual)));
   });
 
-  selSub.disabled = !categoria || !lista.length;
+  selSub.disabled = desabilitado;
+  selSub.dataset.assinatura = assinatura;
+}
+
+let obsCat = null;
+let obsSub = null;
+
+// Observa as opções dos dois selects. O formulario.js repovoa a categoria
+// depois de abrir o modal, e era isso que desfazia o rótulo "Sem categoria".
+function vigiarOpcoesForm() {
+  const selCat = acharSelect(SEL_CAT_FORM);
+  const selSub = acharSelect(SEL_SUB_FORM);
+
+  if (selCat && (!obsCat || obsCat.__alvo !== selCat)) {
+    if (obsCat) obsCat.disconnect();
+
+    obsCat = new MutationObserver(() => {
+      if (escrevendoForm) return;
+      comTrava(() => {
+        rotularVazioCategoria();
+        preencherSubcategoriasForm();
+      });
+    });
+
+    obsCat.__alvo = selCat;
+    obsCat.observe(selCat, { childList: true, subtree: true, characterData: true });
+  }
+
+  if (selSub && (!obsSub || obsSub.__alvo !== selSub)) {
+    if (obsSub) obsSub.disconnect();
+
+    obsSub = new MutationObserver(() => {
+      if (escrevendoForm) return;
+      comTrava(preencherSubcategoriasForm);
+    });
+
+    obsSub.__alvo = selSub;
+    obsSub.observe(selSub, { childList: true, subtree: true, characterData: true });
+  }
 }
 
 // Liga o evento uma única vez e repinta as duas listas.
@@ -1617,11 +1674,17 @@ function ligarCategoriaForm() {
 
   if (selCat && selCat.dataset.ligado !== '1') {
     selCat.dataset.ligado = '1';
-    selCat.addEventListener('change', preencherSubcategoriasForm);
+    selCat.addEventListener('change', () => {
+      comTrava(preencherSubcategoriasForm);
+    });
   }
 
-  rotularVazioCategoria();
-  preencherSubcategoriasForm();
+  vigiarOpcoesForm();
+
+  comTrava(() => {
+    rotularVazioCategoria();
+    preencherSubcategoriasForm();
+  });
 }
 
 // O formulário é criado e aberto por formulario.js, então o vínculo é feito
@@ -1637,14 +1700,15 @@ function vigiarFormularioCategoria() {
     const form = document.getElementById('form-transacao');
     const aberto = Boolean(form) && !form.hidden;
 
-    if (aberto && !formCatAberto) {
+    if (aberto) {
       formCatAberto = true;
       ligarCategoriaForm();
-      setTimeout(ligarCategoriaForm, 160);
+      setTimeout(ligarCategoriaForm, 120);
+      setTimeout(ligarCategoriaForm, 400);
       return;
     }
 
-    if (!aberto) formCatAberto = false;
+    formCatAberto = false;
   };
 
   const observador = new MutationObserver(tentar);
