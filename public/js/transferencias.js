@@ -658,6 +658,51 @@ function dataPagamentoFatura(t) {
   return dias.length ? dias[dias.length - 1] : '';
 }
 
+// A RPC devolve a conta do pagamento em formatos diferentes: id puro, nome
+// puro ou um objeto com id e descrição. Extrai as duas pontas de uma vez.
+function contaDoPagamento(p) {
+  const bruto = pegar(p, [
+    'banco_id', 'conta_id', 'banco_origem_id', 'id_conta', 'id_banco',
+    'conta', 'banco', 'banco_origem', 'conta_origem'
+  ], null);
+
+  let id = '';
+  let nome = '';
+
+  if (bruto && typeof bruto === 'object') {
+    id = String(pegar(bruto, ['id', 'banco_id', 'conta_id', 'uuid'], '') || '');
+    nome = String(pegar(bruto, ['nome', 'conta', 'banco', 'name', 'descricao', 'apelido'], '') || '');
+  } else if (bruto !== null && bruto !== undefined && bruto !== '') {
+    const texto = String(bruto);
+    if (/^\d+$/.test(texto)) id = texto;
+    else nome = texto;
+  }
+
+  if (!id) {
+    id = String(pegar(p, ['banco_id', 'conta_id', 'banco_origem_id', 'id_conta', 'id_banco'], '') || '');
+  }
+
+  if (!nome) {
+    nome = String(pegar(p, [
+      'banco_nome', 'conta_nome', 'banco_origem_nome', 'nome_conta', 'nome_banco'
+    ], '') || '');
+  }
+
+  return { id, nome };
+}
+
+// A data do pagamento chega com nomes diferentes conforme a versão da RPC.
+const CHAVES_DATA_PAGAMENTO = [
+  'data_pagamento', 'data_pago', 'pago_em', 'data', 'data_hora',
+  'criado_em', 'created_at', 'data_registro', 'registrado_em', 'momento'
+];
+
+function dataDoPagamento(p) {
+  const bruto = pegar(p, CHAVES_DATA_PAGAMENTO, '');
+  const texto = String(bruto || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : '';
+}
+
 function aplicarPagamentoFatura(t, dado) {
   const bruto = dado && typeof dado === 'object' ? dado : {};
   const total = num(pegar(bruto, ['total'], 0)) || num(t.fatura && t.fatura.total);
@@ -666,12 +711,16 @@ function aplicarPagamentoFatura(t, dado) {
   const quitado = Boolean(pegar(bruto, ['quitado'], total > 0 && pago >= total - 0.01));
 
   const pagamentos = lista(bruto, ['pagamentos', 'itens', 'dados'])
-    .map((p) => ({
-      id: String(pegar(p, ['id'], '') || ''),
-      valor: num(pegar(p, ['valor'], 0)),
-      banco_id: String(pegar(p, ['banco_id'], '') || ''),
-      data: String(pegar(p, ['data_pagamento', 'data'], '') || '').slice(0, 10)
-    }))
+    .map((p) => {
+      const conta = contaDoPagamento(p);
+      return {
+        id: String(pegar(p, ['id', 'pagamento_id'], '') || ''),
+        valor: num(pegar(p, ['valor', 'valor_pago', 'amount'], 0)),
+        banco_id: conta.id,
+        banco_nome: conta.nome,
+        data: dataDoPagamento(p)
+      };
+    })
     .filter((p) => p.id || p.valor > 0 || p.data);
 
   estado.pagamentosFatura[String(t.id)] = { total, pago, restante, quitado, pagamentos };
@@ -2088,6 +2137,7 @@ async function voltarParaFatura() {
   if (dataEl) dataEl.textContent = dataLonga(t.data);
   if (corpo) corpo.innerHTML = corpoDetalheHtml(t);
 
+  await carregarContasPagamento();
   await carregarRateioFatura(t);
 
   if (corpo && !el.hidden) corpo.innerHTML = corpoDetalheHtml(t);
@@ -2190,6 +2240,7 @@ async function recarregarFatura(t) {
     t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
   }
 
+  await carregarContasPagamento();
   await carregarRateioFatura(t);
 
   const el = document.getElementById('transf-modal');
@@ -2297,11 +2348,19 @@ async function excluirItemFatura(id) {
 
 /* ==== pagamentos da fatura ==== */
 
-function nomeContaPagamento(id) {
-  const alvo = String(id || '');
-  if (!alvo) return '';
+function nomeContaPagamento(id, alternativa) {
+  const alt = String(alternativa || '').trim();
+  const alvo = String(id || '').trim();
+
+  if (!alvo) return alt;
+
   const achado = (estado.contas || []).find((c) => String(c.id) === alvo);
-  return achado ? String(achado.nome || '') : '';
+  const nome = achado ? String(achado.nome || '').trim() : '';
+
+  if (nome) return nome;
+  if (alt) return alt;
+
+  return 'Conta #' + alvo;
 }
 
 function pagamentosFaturaHtml(t) {
@@ -2329,7 +2388,7 @@ function pagamentosFaturaHtml(t) {
   }
 
   const linhas = listaPag.map((p) => {
-    const conta = nomeContaPagamento(p.banco_id);
+    const conta = nomeContaPagamento(p.banco_id, p.banco_nome);
     return `
       <li class="fatura-pag__item">
         <span class="fatura-pag__data">${esc(brDataCurta(p.data) || '—')}</span>
