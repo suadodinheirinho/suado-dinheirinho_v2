@@ -1336,8 +1336,8 @@ function filtrarLista(itens, opcoes) {
       if (!viraFatura) return false;
     }
     if (estado.status && chaveStatus(t.status) !== chaveStatus(estado.status)) return false;
-    if (estado.categoria && t.categoria !== estado.categoria) return false;
-    if (estado.subcategoria && t.subcategoria !== estado.subcategoria) return false;
+    if (estado.categoria && chaveCategoria(t.categoria) !== chaveCategoria(estado.categoria)) return false;
+    if (estado.subcategoria && chaveCategoria(t.subcategoria) !== chaveCategoria(estado.subcategoria)) return false;
     if (estado.responsavel && !t.responsaveis.some((r) => r.id === estado.responsavel)) return false;
     if (!ignorarBanco && estado.banco &&
       t.banco.id !== estado.banco && t.destino.id !== estado.banco) return false;
@@ -1477,27 +1477,30 @@ function atualizarOpcoes() {
     estado.categoria);
 
   // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
-  // a lista fica vazia e o seletor desabilitado.
-  const subs = estado.categoria
-    ? estado.itens.filter((t) => t.categoria === estado.categoria)
-    : [];
-
+  // a lista fica vazia e o seletor desabilitado. A comparação usa
+  // chaveCategoria() para não depender de acento, caixa, espaço ou "_".
   const listaSubs = [];
-  subs.forEach((t) => {
-    if (!t.subcategoria) return;
-    if (listaSubs.some((o) => o.valor === t.subcategoria)) return;
-    listaSubs.push({
-      valor: t.subcategoria,
-      rotulo: comIcone(iconeCategoria(t.subcategoria), rotuloCategoria(t.subcategoria))
+
+  if (estado.categoria) {
+    const alvo = chaveCategoria(estado.categoria);
+
+    estado.itens.forEach((t) => {
+      if (!t.subcategoria) return;
+      if (chaveCategoria(t.categoria) !== alvo) return;
+      if (listaSubs.some((o) => chaveCategoria(o.valor) === chaveCategoria(t.subcategoria))) return;
+      listaSubs.push({
+        valor: t.subcategoria,
+        rotulo: comIcone(iconeCategoria(t.subcategoria), rotuloCategoria(t.subcategoria))
+      });
     });
-  });
+  }
+
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
   // Uma subcategoria que não pertence mais à categoria escolhida é descartada
   // aqui, antes de filtrarTabela(), para não zerar a lista silenciosamente.
-  const atualSub = listaSubs.some((o) => o.valor === estado.subcategoria)
-    ? estado.subcategoria
-    : '';
+  const achado = listaSubs.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.subcategoria));
+  const atualSub = achado ? achado.valor : '';
   estado.subcategoria = atualSub;
 
   preencherSelect('[data-lanc-subcategoria]',
