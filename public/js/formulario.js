@@ -651,8 +651,19 @@ function preencherCampos(item) {
     sub.innerHTML = opcoesSubcategoria(tipo, cat ? cat.value : '');
     const chaveSub = String(pegar(item, ['subcategoria', 'subcategoria_chave'], '') || '');
     sub.value = chaveSub;
-  }
 
+    // O valor gravado pode ser um id composto (categoria__slug) que não está
+    // na lista montada pelo presets.js. Sem esta opção extra o select voltava
+    // para "Sem subcategoria" ao abrir a edição.
+    if (chaveSub && sub.value !== chaveSub) {
+      const extra = document.createElement('option');
+      extra.value = chaveSub;
+      extra.textContent = bonito(String(chaveSub).split('__').pop());
+      sub.appendChild(extra);
+      sub.value = chaveSub;
+    }
+  }
+  
   const banco = campo('banco_id');
   if (banco) {
     const idBanco = pegar(item, ['banco_id', 'conta_id'], '');

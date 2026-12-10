@@ -7,6 +7,9 @@
 // A carga tem nova tentativa: uma falha de rede não congela o módulo vazio.
 // arvorePlana() entrega a lista plana de categorias com subcategorias dentro,
 // no formato que o transferencias.js consome, para não existirem duas árvores.
+// subcategoriasDe() aceita as duas assinaturas: (categoria) e (tipo, categoria),
+// que é como o formulario.js chama.
+// Ids compostos (categoria__slug) devolvem o rótulo e o ícone da subcategoria.
 
 const EXTRAS_CATEGORIA = {
   receitas: '🟩',
@@ -86,6 +89,12 @@ function rotuloDeSlug(slug) {
       return palavra.charAt(0).toUpperCase() + palavra.slice(1);
     })
     .join(' ');
+}
+
+// Último segmento de um id composto: "alimentacao__supermercado" → "supermercado".
+function ultimoSegmento(valor) {
+  const partes = String(valor === null || valor === undefined ? '' : valor).split('__');
+  return partes.length > 1 ? partes[partes.length - 1] : '';
 }
 
 async function baixar(url) {
@@ -233,10 +242,22 @@ export function bancoPreset(nome) {
 }
 
 export function iconeCategoria(valor) {
-  const chave = normalizarSlug(valor);
+  const bruto = String(valor === null || valor === undefined ? '' : valor).trim();
+  const chave = normalizarSlug(bruto);
   if (!chave) return EXTRAS_CATEGORIA.sem_categoria;
   if (!mapaCategorias) return EXTRAS_CATEGORIA.sem_categoria;
-  return mapaCategorias.get(chave) || EXTRAS_CATEGORIA.sem_categoria;
+
+  const direto = mapaCategorias.get(chave);
+  if (direto) return direto;
+
+  // Id composto: o ícone é o da subcategoria.
+  const ultima = normalizarSlug(ultimoSegmento(bruto));
+  if (ultima) {
+    const achado = mapaCategorias.get(ultima);
+    if (achado) return achado;
+  }
+
+  return EXTRAS_CATEGORIA.sem_categoria;
 }
 
 export function rotuloCategoria(valor) {
@@ -245,6 +266,14 @@ export function rotuloCategoria(valor) {
 
   const chave = normalizarSlug(bruto);
   if (mapaRotulos && mapaRotulos.has(chave)) return mapaRotulos.get(chave);
+
+  // Id composto "categoria__slug": o rótulo é o da subcategoria, não a junção
+  // dos dois slugs ("Alimentacao Supermercado").
+  const ultima = normalizarSlug(ultimoSegmento(bruto));
+  if (ultima) {
+    if (mapaRotulos && mapaRotulos.has(ultima)) return mapaRotulos.get(ultima);
+    return rotuloDeSlug(ultima);
+  }
 
   if (/\s/.test(bruto) || /[A-ZÀ-Ý]/.test(bruto)) return bruto;
 
@@ -357,14 +386,18 @@ export function arvorePlana() {
 
 // Subcategorias de uma categoria. Devolve id/nome e também chave/rotulo, para
 // não quebrar quem já lia o formato antigo.
-export function subcategoriasDe(categoria) {
-  const chave = normalizarSlug(categoria);
-  if (!chave) return [];
+// Aceita subcategoriasDe('alimentacao') e subcategoriasDe('despesa', 'alimentacao'):
+// o formulario.js chama com dois argumentos e, sem esta tolerância, procurava
+// uma categoria chamada "despesa" e devolvia lista vazia.
+export function subcategoriasDe(categoria, chave) {
+  const alvo = chave === undefined ? categoria : chave;
+  const slug = normalizarSlug(alvo);
+  if (!slug) return [];
 
   const grupos = arvoreCategorias();
 
   for (let i = 0; i < grupos.length; i += 1) {
-    const achou = grupos[i].categorias.find((c) => c.chave === chave);
+    const achou = grupos[i].categorias.find((c) => c.chave === slug);
     if (!achou) continue;
 
     return achou.subcategorias.map((s) => ({
@@ -372,7 +405,7 @@ export function subcategoriasDe(categoria) {
       nome: s.rotulo,
       chave: s.chave,
       rotulo: s.rotulo,
-      categoriaId: chave
+      categoriaId: slug
     }));
   }
 

@@ -1999,26 +1999,39 @@ async function carregarArvore(forcar) {
   arvorePromessa = (async () => {
     let achada = [];
 
-    // presets.js é a fonte primária: é o mesmo módulo que já pinta os ícones
-    // na tela, então se o ícone da categoria aparece, a árvore está aqui.
-    // O import é dinâmico e cada função é checada antes de chamar: um
-    // presets.js antigo, sem arvorePlana, não derruba o módulo inteiro.
+    // 1) Supabase: fonte primária. Uma requisição devolve a árvore inteira,
+    // já com os ids compostos (categoria__slug) que o formulário usa.
     try {
-      const mod = await import('./presets.js');
-
-      if (mod && typeof mod.preCarregarPresets === 'function') {
-        await mod.preCarregarPresets();
+      const mod = await import('./categorias-supabase.js');
+      if (mod && typeof mod.carregarArvoreSupabase === 'function') {
+        achada = normalizarArvore(await mod.carregarArvoreSupabase(forcar));
       }
-
-      if (mod && typeof mod.arvorePlana === 'function') {
-        achada = normalizarArvore(mod.arvorePlana());
-      }
-
-      if (!achada.length) achada = acharArvoreNoModulo(mod);
     } catch (e) {
       achada = [];
     }
 
+    // 2) presets.js: reserva. Só entra quando o Supabase não entregou nada.
+    // Antes ele sobrescrevia o resultado do Supabase e, com o categorias.json
+    // fora do ar, zerava a árvore inteira.
+    if (!achada.length) {
+      try {
+        const mod = await import('./presets.js');
+
+        if (mod && typeof mod.preCarregarPresets === 'function') {
+          await mod.preCarregarPresets();
+        }
+
+        if (mod && typeof mod.arvorePlana === 'function') {
+          achada = normalizarArvore(mod.arvorePlana());
+        }
+
+        if (!achada.length) achada = acharArvoreNoModulo(mod);
+      } catch (e) {
+        achada = [];
+      }
+    }
+
+    // 3) categorias.json por fetch: última reserva.
     if (!achada.length) {
       for (let i = 0; i < CAMINHOS_JSON.length; i += 1) {
         try {
@@ -2041,7 +2054,7 @@ async function carregarArvore(forcar) {
 
       if (!arvoreAvisada) {
         arvoreAvisada = true;
-        console.warn('[transferencias] arvore de categorias vazia: nem presets.js nem categorias.json entregaram categorias com subcategorias', {
+        console.warn('[transferencias] arvore de categorias vazia: Supabase, presets.js e categorias.json não entregaram categorias com subcategorias', {
           caminhos: CAMINHOS_JSON
         });
       }
