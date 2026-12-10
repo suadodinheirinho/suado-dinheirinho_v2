@@ -43,7 +43,7 @@ const ACENTOS = {
 let mapaBancos = null;
 let mapaCategorias = null;
 let mapaRotulos = null;
-let mapaSubcategorias = null;
+let dadosCategorias = null;
 let carregando = null;
 
 function normalizarSlug(v) {
@@ -91,18 +91,16 @@ function indexarBancos(dado) {
   return mapa;
 }
 
-// Indexa ícones, rótulos e a árvore categoria → subcategorias.
 function indexarCategorias(dado) {
   const icones = new Map();
   const rotulos = new Map();
-  const subs = new Map();
 
   Object.keys(EXTRAS_CATEGORIA).forEach((chave) => {
     icones.set(chave, EXTRAS_CATEGORIA[chave]);
     rotulos.set(chave, rotuloDeSlug(chave));
   });
 
-  if (!dado || typeof dado !== 'object') return { icones, rotulos, subs };
+  if (!dado || typeof dado !== 'object') return { icones, rotulos };
 
   Object.keys(dado).forEach((grupo) => {
     const bloco = dado[grupo];
@@ -122,16 +120,10 @@ function indexarCategorias(dado) {
       const slug = normalizarSlug(chave);
       if (c.icon) icones.set(slug, String(c.icon));
       rotulos.set(slug, rotuloDeSlug(slug));
-
-      const lista = Array.isArray(c.subcategorias) ? c.subcategorias : [];
-      subs.set(slug, lista
-        .map((s) => String(s === null || s === undefined ? '' : s).trim())
-        .filter(Boolean)
-        .map((s) => ({ valor: s, rotulo: rotuloDeSlug(normalizarSlug(s)) })));
     });
   });
 
-  return { icones, rotulos, subs };
+  return { icones, rotulos };
 }
 
 export function preCarregarPresets() {
@@ -141,13 +133,16 @@ export function preCarregarPresets() {
     .then(([b, c]) => {
       mapaBancos = b.status === 'fulfilled' ? indexarBancos(b.value) : new Map();
 
+      dadosCategorias = c.status === 'fulfilled' && c.value && typeof c.value === 'object'
+        ? c.value
+        : null;
+
       const cats = c.status === 'fulfilled'
         ? indexarCategorias(c.value)
         : indexarCategorias(null);
 
       mapaCategorias = cats.icones;
       mapaRotulos = cats.rotulos;
-      mapaSubcategorias = cats.subs;
 
       return { bancos: mapaBancos.size, categorias: mapaCategorias.size };
     });
@@ -181,15 +176,6 @@ export function rotuloCategoria(valor) {
   return rotuloDeSlug(chave);
 }
 
-// Subcategorias da categoria escolhida, na ordem do categorias.json.
-// Devolve [{ valor, rotulo }] — valor é o texto gravado no lançamento.
-export function subcategoriasDe(categoria) {
-  const chave = normalizarSlug(categoria);
-  if (!chave || !mapaSubcategorias) return [];
-  const lista = mapaSubcategorias.get(chave);
-  return Array.isArray(lista) ? lista.slice() : [];
-}
-
 export function caminhoLogo(valor) {
   const s = String(valor === null || valor === undefined ? '' : valor).trim();
   if (!s) return '';
@@ -197,4 +183,52 @@ export function caminhoLogo(valor) {
 
   const rel = s.replace(/^\.?\//, '');
   return '/' + rel.split('/').map((p) => encodeURIComponent(p)).join('/');
+}
+
+// Árvore de grupos → categorias → subcategorias, montada a partir do categorias.json.
+// Usada pelos filtros dinâmicos da tela de Transações.
+export function arvoreCategorias() {
+  if (!dadosCategorias) return [];
+
+  return Object.keys(dadosCategorias).map((grupoChave) => {
+    const bloco = dadosCategorias[grupoChave] && typeof dadosCategorias[grupoChave] === 'object'
+      ? dadosCategorias[grupoChave]
+      : {};
+    const cats = bloco.categorias && typeof bloco.categorias === 'object' ? bloco.categorias : {};
+    const chaveGrupo = normalizarSlug(grupoChave);
+
+    return {
+      chave: chaveGrupo,
+      rotulo: rotuloCategoria(chaveGrupo),
+      icone: String(bloco.icon || iconeCategoria(chaveGrupo)),
+      categorias: Object.keys(cats).map((catChave) => {
+        const c = cats[catChave] && typeof cats[catChave] === 'object' ? cats[catChave] : {};
+        const chaveCat = normalizarSlug(catChave);
+        const subs = Array.isArray(c.subcategorias) ? c.subcategorias : [];
+
+        return {
+          chave: chaveCat,
+          rotulo: rotuloCategoria(chaveCat),
+          icone: String(c.icon || iconeCategoria(chaveCat)),
+          subcategorias: subs.map((s) => {
+            const chaveSub = normalizarSlug(s);
+            return { chave: chaveSub, rotulo: rotuloDeSlug(chaveSub) };
+          })
+        };
+      })
+    };
+  });
+}
+
+export function subcategoriasDe(categoria) {
+  const chave = normalizarSlug(categoria);
+  if (!chave) return [];
+
+  const grupos = arvoreCategorias();
+  for (let i = 0; i < grupos.length; i += 1) {
+    const achou = grupos[i].categorias.find((c) => c.chave === chave);
+    if (achou) return achou.subcategorias;
+  }
+
+  return [];
 }
