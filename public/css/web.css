@@ -2047,15 +2047,17 @@ span#user-avatar{
 }
 
 .rateio__campos{
-  display:flex;
+  display:grid;
+  grid-template-columns:78px 58px;
   gap:6px;
-  justify-content:flex-end;
+  justify-content:end;
 }
 
 .rateio__campo{
   display:flex;
   align-items:center;
   gap:4px;
+  min-width:0;
   height:34px;
   padding:0 8px;
   border:1px solid #DBE3EE;
@@ -2076,7 +2078,8 @@ span#user-avatar{
 
 .rateio__valor,
 .rateio__pct{
-  width:78px;
+  width:100%;
+  min-width:0;
   border:0;
   outline:0;
   background:transparent;
@@ -2086,8 +2089,6 @@ span#user-avatar{
   color:#0F172A;
   font-variant-numeric:tabular-nums;
 }
-
-.rateio__pct{width:58px}
 
 .rateio__valor:disabled,
 .rateio__pct:disabled{color:#94A3B8}
@@ -2197,10 +2198,7 @@ span#user-avatar{
   .form__grade{grid-template-columns:1fr}
 
   .rateio__linha{grid-template-columns:auto minmax(0,1fr)}
-  .rateio__campos{grid-column:1 / -1;width:100%}
-  .rateio__campo{flex:1 1 0;min-width:0}
-  .rateio__valor,
-  .rateio__pct{width:100%}
+  .rateio__campos{grid-column:1 / -1;width:100%;grid-template-columns:1fr 1fr}
 
   .dia-modal__painel--form .form__acoes{width:100%}
   .dia-modal__painel--form .form-btn{flex:1}
@@ -2708,7 +2706,8 @@ span#user-avatar{
 
 .parcelamento__grade{
   display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
   gap:10px;
 }
 
@@ -2726,8 +2725,10 @@ span#user-avatar{
 .parcelamento__resumo--ok{color:var(--texto-2)}
 
 @media (max-width:560px){
-  .parcelamento__grade{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .parcelamento__grade > .campo:last-child{grid-column:1 / -1}
+  .parcelamento__grade{
+    grid-auto-flow:row;
+    grid-template-columns:1fr;
+  }
 }
 
 /* ==== pagamento parcial de fatura ==== */
