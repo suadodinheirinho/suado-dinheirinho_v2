@@ -73,6 +73,7 @@ button,a,select,summary{touch-action:manipulation}
 2. Utilitários
 ==== */
 .hidden{display:none!important}
+[hidden]{display:none!important}
 .sr-only{
   position:absolute;width:1px;height:1px;padding:0;margin:-1px;
   overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
@@ -2712,6 +2713,7 @@ span#user-avatar{
 }
 
 .parcelamento__grade > .campo{min-width:0}
+.parcelamento__grade > .campo[hidden]{display:none}
 
 .parcelamento__resumo{
   margin:8px 0 0;
