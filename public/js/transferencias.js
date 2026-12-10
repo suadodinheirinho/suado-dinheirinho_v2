@@ -46,7 +46,7 @@ import {
   cartaoFaturaDesfazerParcial,
   contasSaldos
 } from './dados.js';
-import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria } from './presets.js';
+import { bancoPreset, caminhoLogo, iconeCategoria, rotuloCategoria, subcategoriasDe } from './presets.js';
 import { minhaParte, temMarcacao } from './agregados.js';
 import { abrirFormulario } from './formulario.js';
 import { sb } from './supabase.js';
@@ -103,6 +103,11 @@ function normalizarNome(s) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Compara categoria/subcategoria sem depender de acento, caixa, espaço ou "_".
+function chaveCategoria(v) {
+  return normalizarNome(v).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function ehRpcAusente(msg) {
@@ -1541,6 +1546,11 @@ function atualizarOpcoes() {
   // O <option> não renderiza HTML: o ícone entra no texto da opção.
   const comIcone = (icone, rotulo) => (icone ? icone + ' ' + rotulo : rotulo);
 
+  const rotuloSub = (v) => {
+    const r = rotuloCategoria(v);
+    return r ? r.charAt(0).toUpperCase() + r.slice(1) : r;
+  };
+
   const vistos = (campo) => {
     const out = [];
     estado.itens.forEach((t) => {
@@ -1556,42 +1566,38 @@ function atualizarOpcoes() {
     vistos((t) => (t.status ? { valor: String(t.status), rotulo: rotuloStatus(t.status) } : null)),
     estado.status);
 
-  const categorias = vistos((t) => (t.categoria
-    ? {
-        valor: t.categoria,
-        rotulo: comIcone(iconeCategoria(t.categoria), rotuloCategoria(t.categoria))
-      }
-    : null));
+  preencherSelect('[data-lanc-categoria]', 'Todas as categorias',
+    vistos((t) => (t.categoria
+      ? {
+          valor: t.categoria,
+          rotulo: comIcone(iconeCategoria(t.categoria), rotuloCategoria(t.categoria))
+        }
+      : null)),
+    estado.categoria);
 
-  // Uma categoria que saiu da lista é descartada aqui, antes de filtrarTabela(),
-  // para o select não voltar para "Todas" mantendo o filtro aplicado.
-  const achadoCat = categorias.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.categoria));
-  const atualCat = achadoCat ? achadoCat.valor : '';
-  estado.categoria = atualCat;
-
-  preencherSelect('[data-lanc-categoria]', 'Todas as categorias', categorias, atualCat);
-
-  // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
-  // a lista fica vazia e o seletor desabilitado. A comparação usa
-  // chaveCategoria() para não depender de acento, caixa, espaço ou "_".
+  // A subcategoria vem do categorias.json (fonte da verdade) e é completada
+  // com o que existir nos lançamentos. Sem categoria escolhida a lista fica
+  // vazia e o seletor desabilitado.
   const listaSubs = [];
 
   if (estado.categoria) {
-    const alvo = chaveCategoria(estado.categoria);
+    subcategoriasDe(estado.categoria).forEach((o) => {
+      if (listaSubs.some((x) => chaveCategoria(x.valor) === chaveCategoria(o.valor))) return;
+      listaSubs.push(o);
+    });
 
     estado.itens.forEach((t) => {
       if (!t.subcategoria) return;
-      if (chaveCategoria(t.categoria) !== alvo) return;
-      if (listaSubs.some((o) => chaveCategoria(o.valor) === chaveCategoria(t.subcategoria))) return;
-      listaSubs.push({
-        valor: t.subcategoria,
-        rotulo: comIcone(iconeCategoria(t.subcategoria), rotuloCategoria(t.subcategoria))
-      });
+      if (chaveCategoria(t.categoria) !== chaveCategoria(estado.categoria)) return;
+      if (listaSubs.some((x) => chaveCategoria(x.valor) === chaveCategoria(t.subcategoria))) return;
+      listaSubs.push({ valor: t.subcategoria, rotulo: rotuloSub(t.subcategoria) });
     });
   }
 
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
+  // A subcategoria que não pertence mais à categoria escolhida é descartada
+  // aqui, antes de filtrarTabela(), para não zerar a lista silenciosamente.
   const achado = listaSubs.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.subcategoria));
   const atualSub = achado ? achado.valor : '';
   estado.subcategoria = atualSub;
@@ -2624,10 +2630,13 @@ function pintarTabelaInterno() {
     </div>`;
 }
 
-// Toda repintura da tabela avisa os agregados da página.
+// Toda repintura da tabela avisa os agregados da página. Os ouvintes podem
+// re-renderizar a barra de filtros, então as opções dinâmicas são reescritas
+// depois do aviso.
 function pintarTabela() {
   pintarTabelaInterno();
   notificar();
+  atualizarOpcoes();
 }
 
 /* ==== rateio da fatura ==== */
