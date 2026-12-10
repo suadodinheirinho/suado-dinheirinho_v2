@@ -21,6 +21,9 @@
 // Categoria e subcategoria são comparadas por chaveCategoria(), que ignora
 // acento, caixa, espaço e "_": o valor gravado no lançamento não precisa ser
 // idêntico ao rótulo da opção para casar no filtro e no formulário.
+// As subcategorias do formulário vêm da árvore de categorias (presets.js ou
+// categorias.json), e não dos lançamentos já carregados: antes a lista ficava
+// vazia quando o período não tinha nenhum lançamento naquela categoria.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -1569,6 +1572,129 @@ function comTrava(fn) {
   }
 }
 
+/* ---- árvore de categorias: fonte real das subcategorias ---- */
+
+let arvoreCategorias = null;
+let arvorePromessa = null;
+
+function textoDe(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'object') {
+    return String(pegar(v, [
+      'nome', 'name', 'titulo', 'title', 'label', 'rotulo', 'valor', 'value',
+      'categoria', 'subcategoria', 'descricao'
+    ], '') || '').trim();
+  }
+  return '';
+}
+
+function subcategoriasDe(no) {
+  const bruto = pegar(no, [
+    'subcategorias', 'subs', 'filhos', 'children', 'itens', 'subcategoria', 'sub'
+  ], null);
+
+  if (!bruto) return [];
+
+  const arr = Array.isArray(bruto) ? bruto : [bruto];
+  return arr.map(textoDe).filter(Boolean);
+}
+
+function normalizarArvore(dado) {
+  const raiz = Array.isArray(dado)
+    ? dado
+    : (pegar(dado, ['categorias', 'arvore', 'tree', 'itens', 'dados', 'lista'], null) || []);
+
+  if (!Array.isArray(raiz)) return [];
+
+  const saida = [];
+
+  raiz.forEach((no) => {
+    if (!no) return;
+    const nome = textoDe(no);
+    if (!nome) return;
+    saida.push({ nome, subcategorias: subcategoriasDe(no) });
+  });
+
+  return saida;
+}
+
+function acharArvoreNoModulo(mod) {
+  if (!mod) return [];
+
+  const nomes = Object.keys(mod);
+
+  for (let i = 0; i < nomes.length; i += 1) {
+    let v;
+    try { v = mod[nomes[i]]; } catch (e) { continue; }
+    if (!v) continue;
+
+    const arvore = normalizarArvore(v);
+    if (arvore.length && arvore.some((c) => c.subcategorias.length)) return arvore;
+  }
+
+  return [];
+}
+
+const CAMINHOS_JSON = [
+  'categorias.json',
+  './categorias.json',
+  '/categorias.json',
+  'data/categorias.json',
+  '/data/categorias.json',
+  'public/categorias.json'
+];
+
+async function carregarArvore() {
+  if (arvoreCategorias) return arvoreCategorias;
+  if (arvorePromessa) return arvorePromessa;
+
+  arvorePromessa = (async () => {
+    try {
+      const mod = await import('./presets.js');
+      const arvore = acharArvoreNoModulo(mod);
+      if (arvore.length) { arvoreCategorias = arvore; return arvore; }
+    } catch (e) { /* segue para o JSON */ }
+
+    for (let i = 0; i < CAMINHOS_JSON.length; i += 1) {
+      try {
+        const r = await fetch(CAMINHOS_JSON[i], { cache: 'no-store' });
+        if (!r.ok) continue;
+        const dado = await r.json();
+        const arvore = normalizarArvore(dado);
+        if (arvore.length) { arvoreCategorias = arvore; return arvore; }
+      } catch (e) { /* tenta o próximo caminho */ }
+    }
+
+    arvoreCategorias = [];
+    return arvoreCategorias;
+  })();
+
+  return arvorePromessa;
+}
+
+function subcategoriasDaArvore(categoria) {
+  if (!arvoreCategorias || !categoria) return [];
+
+  const alvo = chaveCategoria(categoria);
+  const no = arvoreCategorias.find((c) => chaveCategoria(c.nome) === alvo);
+
+  return no ? no.subcategorias.slice() : [];
+}
+
+// Dispara a leitura da árvore e repinta o select quando ela chega.
+function garantirArvore() {
+  if (arvoreCategorias) return;
+
+  carregarArvore()
+    .then(() => {
+      if (!arvoreCategorias || !arvoreCategorias.length) return;
+      comTrava(preencherSubcategoriasForm);
+    })
+    .catch(() => { /* sem árvore: cai na lista dos lançamentos */ });
+}
+
 // O formulário abre com o rótulo "Sem subcategoria" no campo de categoria
 // porque o placeholder da subcategoria é reaproveitado. Aqui o rótulo vazio
 // é corrigido sem tocar na lista de categorias montada pelo formulario.js.
@@ -1583,8 +1709,10 @@ function rotularVazioCategoria() {
   });
 }
 
-// Subcategorias do formulário: só as da categoria escolhida. O valor atual é
-// preservado mesmo quando não aparece na lista derivada dos lançamentos, para
+// Subcategorias do formulário: as da árvore de categorias mais as que já
+// existem em lançamentos da mesma categoria. Antes a lista vinha só dos
+// lançamentos, e ficava vazia quando o período não tinha nenhum.
+// O valor atual é preservado mesmo quando não aparece na lista derivada, para
 // não apagar a subcategoria de um lançamento em edição.
 // A assinatura evita reescrever o select quando nada mudou — sem isso o
 // observer do formulário entraria em laço.
@@ -1597,14 +1725,21 @@ function preencherSubcategoriasForm() {
   const atual = selSub.value;
   const lista = [];
 
+  const adicionar = (v) => {
+    if (!v) return;
+    if (lista.some((x) => chaveCategoria(x) === chaveCategoria(v))) return;
+    lista.push(v);
+  };
+
   if (categoria) {
+    subcategoriasDaArvore(categoria).forEach(adicionar);
+
     const alvo = chaveCategoria(categoria);
 
     estado.itens.forEach((t) => {
       if (!t.subcategoria) return;
       if (chaveCategoria(t.categoria) !== alvo) return;
-      if (lista.some((v) => chaveCategoria(v) === chaveCategoria(t.subcategoria))) return;
-      lista.push(t.subcategoria);
+      adicionar(t.subcategoria);
     });
   }
 
@@ -1618,7 +1753,7 @@ function preencherSubcategoriasForm() {
     .concat(lista.map((s) => ({ valor: s, rotulo: rotuloCategoria(s) })));
 
   const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
-  const desabilitado = !categoria || !lista.length;
+  const desabilitado = !categoria || lista.length === 0;
 
   if (selSub.dataset.assinatura === assinatura && selSub.disabled === desabilitado) return;
 
@@ -1680,6 +1815,7 @@ function ligarCategoriaForm() {
   }
 
   vigiarOpcoesForm();
+  garantirArvore();
 
   comTrava(() => {
     rotularVazioCategoria();
