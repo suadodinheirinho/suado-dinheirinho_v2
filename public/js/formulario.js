@@ -531,9 +531,6 @@ function montar() {
   const host = document.body;
   if (!host) return;
   host.insertAdjacentHTML('beforeend', html);
-
-  const selParcelas = el('ft-parcelas');
-  if (selParcelas) preencherParcelas(selParcelas);
 }
 
 /* ==== abertura e preenchimento ==== */
@@ -680,7 +677,7 @@ export async function abrirFormulario({ item = null, onSalvo = null } = {}) {
   if (!divisoes.length && estado.rateio.length) distribuirIgual();
 
   const primeiro = campo('data');
-  if (primeiro && !primeiro.value) primeiro.value = hojeISO();
+  if (!primeiro.value) primeiro.value = hojeISO();
 
   const foco = campo('descricao');
   if (foco) setTimeout(() => foco.focus(), 40);
@@ -830,6 +827,7 @@ function ligarEventos() {
       reg.marcado = alvo.checked;
       if (!reg.marcado) reg.valor = 0;
       distribuirIgual();
+      return;
     }
   });
 
@@ -869,6 +867,7 @@ function ligarEventos() {
     if (alvo.name === 'parcelas_total' || alvo.name === 'valor_modo') {
       sincronizarParcelamento();
       distribuirIgual();
+      return;
     }
   });
 
