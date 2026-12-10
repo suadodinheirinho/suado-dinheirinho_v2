@@ -28,6 +28,9 @@
 // dos últimos 24 meses, o cache local de pares já vistos e as opções que o
 // formulario.js montou. Nenhuma fonte sozinha zera a lista, nenhum resultado
 // vazio é cacheado para sempre e o select nunca é apagado quando todas falham.
+// Subcategoria aninhada pertence sempre ao nó pai: o vínculo não é lido de
+// dentro do objeto da subcategoria, porque um categoria_id em formato diferente
+// (nome em vez de id, número em vez de slug) descartava a lista inteira.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -279,6 +282,19 @@ function chaveCategoria(v) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\s_-]+/g, '')
     .trim();
+}
+
+// Conjunto de chaves de comparação a partir de vários valores. Serve para
+// casar a mesma categoria pelo id e pelo nome ao mesmo tempo.
+function chavesDe() {
+  const out = [];
+
+  for (let i = 0; i < arguments.length; i += 1) {
+    const k = chaveCategoria(arguments[i]);
+    if (k && out.indexOf(k) < 0) out.push(k);
+  }
+
+  return out;
 }
 
 /* ---- cache local de pares categoria → subcategoria ---- */
@@ -1540,14 +1556,20 @@ function atualizarOpcoes() {
     vistos((t) => (t.status ? { valor: String(t.status), rotulo: rotuloStatus(t.status) } : null)),
     estado.status);
 
-  preencherSelect('[data-lanc-categoria]', 'Todas as categorias',
-    vistos((t) => (t.categoria
-      ? {
-          valor: t.categoria,
-          rotulo: comIcone(iconeCategoria(t.categoria), rotuloCategoria(t.categoria))
-        }
-      : null)),
-    estado.categoria);
+  const categorias = vistos((t) => (t.categoria
+    ? {
+        valor: t.categoria,
+        rotulo: comIcone(iconeCategoria(t.categoria), rotuloCategoria(t.categoria))
+      }
+    : null));
+
+  // Uma categoria que saiu da lista é descartada aqui, antes de filtrarTabela(),
+  // para o select não voltar para "Todas" mantendo o filtro aplicado.
+  const achadoCat = categorias.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.categoria));
+  const atualCat = achadoCat ? achadoCat.valor : '';
+  estado.categoria = atualCat;
+
+  preencherSelect('[data-lanc-categoria]', 'Todas as categorias', categorias, atualCat);
 
   // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
   // a lista fica vazia e o seletor desabilitado. A comparação usa
@@ -1570,8 +1592,6 @@ function atualizarOpcoes() {
 
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
-  // Uma subcategoria que não pertence mais à categoria escolhida é descartada
-  // aqui, antes de filtrarTabela(), para não zerar a lista silenciosamente.
   const achado = listaSubs.find((o) => chaveCategoria(o.valor) === chaveCategoria(estado.subcategoria));
   const atualSub = achado ? achado.valor : '';
   estado.subcategoria = atualSub;
@@ -1616,10 +1636,12 @@ const ROTULO_SEM_SUBCATEGORIA = 'Sem subcategoria';
 const SEL_CAT_FORM = ['[data-form-categoria]', '[data-lanc-categoria-form]', 'select[name="categoria"]', '#form-categoria'];
 const SEL_SUB_FORM = ['[data-form-subcategoria]', '[data-lanc-subcategoria-form]', 'select[name="subcategoria"]', '#form-subcategoria'];
 
-// Chaves aceitas para o id de uma categoria, de uma subcategoria e do vínculo
-// dela com a categoria dona.
+// Chaves aceitas para o id de uma categoria e de uma subcategoria.
 const CHAVES_ID_CAT = ['id', 'categoria_id', 'cat_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
 const CHAVES_ID_SUB = ['id', 'subcategoria_id', 'sub_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
+
+// Usado apenas na lista plana da raiz, onde a subcategoria precisa dizer de
+// quem é filha. Subcategoria aninhada não usa isto: ela já está dentro do nó.
 const CHAVES_PAI = ['categoria_id', 'cat_id', 'pai_id', 'parent_id', 'categoria_pai_id', 'id_categoria', 'categoria'];
 
 function idDe(obj, chaves) {
@@ -1627,14 +1649,20 @@ function idDe(obj, chaves) {
   return escalar(pegar(obj, chaves, ''));
 }
 
-// Localiza um select pelo texto do rótulo. É a rede de segurança para quando
-// o formulario.js usa um atributo que não está nas listas acima: sem isso o
-// código não achava o campo e a lista nunca era preenchida.
+// Localiza um select pelo texto do rótulo. Lê a legenda do campo
+// (.campo__rotulo) e não o label inteiro: o textContent do label inclui o
+// texto de todas as opções do select, o que impedia o casamento exato.
 function acharSelectPorRotulo(raiz, texto) {
   if (!raiz) return null;
 
   const alvo = normalizarNome(texto);
   const labels = Array.from(raiz.querySelectorAll('label'));
+
+  const legenda = (lb) => {
+    const cap = lb.querySelector('.campo__rotulo, .campo__label, .rotulo, span');
+    const txt = cap ? cap.textContent : '';
+    return normalizarNome(txt || lb.textContent);
+  };
 
   const controle = (lb) => {
     const dentro = lb.querySelector('select');
@@ -1649,13 +1677,13 @@ function acharSelectPorRotulo(raiz, texto) {
 
   // Primeiro o rótulo exato, para "Categoria" não casar com "Subcategoria".
   for (let i = 0; i < labels.length; i += 1) {
-    if (normalizarNome(labels[i].textContent) !== alvo) continue;
+    if (legenda(labels[i]) !== alvo) continue;
     const el = controle(labels[i]);
     if (el) return el;
   }
 
   for (let i = 0; i < labels.length; i += 1) {
-    if (normalizarNome(labels[i].textContent).indexOf(alvo) < 0) continue;
+    if (legenda(labels[i]).indexOf(alvo) < 0) continue;
     const el = controle(labels[i]);
     if (el) return el;
   }
@@ -1766,7 +1794,9 @@ function textoDe(v) {
   return '';
 }
 
-// Subcategorias de um nó, já com id e com o id da categoria dona.
+// Subcategorias de um nó. O vínculo com a categoria dona é SEMPRE o id do nó
+// pai: ler categoria_id de dentro da subcategoria fazia um valor em formato
+// diferente (nome em vez de id, número em vez de slug) descartar a lista toda.
 function subcategoriasDe(no, catId) {
   const bruto = pegar(no, [
     'subcategorias', 'subs', 'filhos', 'children', 'itens', 'subcategoria', 'sub'
@@ -1782,9 +1812,7 @@ function subcategoriasDe(no, catId) {
     if (!nome) return;
 
     const id = idDe(s, CHAVES_ID_SUB) || nome;
-    const pai = idDe(s, CHAVES_PAI) || catId || '';
-
-    out.push({ id, nome, categoriaId: String(pai) });
+    out.push({ id, nome, categoriaId: String(catId || '') });
   });
 
   return out;
@@ -2083,21 +2111,31 @@ function escolherOpcao(desejado, atual, atualNome) {
 
 // Guarda as opções que o formulario.js montou, antes de qualquer reescrita.
 // É a última rede: se árvore, histórico e cache vierem vazios, mostramos estas.
+// Uma base vazia NUNCA é gravada: gravar "[]" aqui congelava a última rede.
 function opcoesOriginais(selSub) {
-  if (!selSub.dataset.baseOpcoes) {
+  let base = [];
+
+  try {
+    base = JSON.parse(selSub.dataset.baseOpcoes || '[]');
+  } catch (e) {
+    base = [];
+  }
+
+  if (!Array.isArray(base) || !base.length) {
     const arr = Array.from(selSub.options)
       .map((o) => ({ valor: String(o.value || ''), nome: nomeLimpo(o.textContent) }))
       .filter((o) => o.valor && o.nome &&
         chaveCategoria(o.nome) !== chaveCategoria(ROTULO_SEM_SUBCATEGORIA));
 
-    selSub.dataset.baseOpcoes = JSON.stringify(arr);
+    if (arr.length) {
+      selSub.dataset.baseOpcoes = JSON.stringify(arr);
+      base = arr;
+    }
   }
 
-  try {
-    return JSON.parse(selSub.dataset.baseOpcoes).map((o) => ({ id: o.valor, nome: o.nome }));
-  } catch (e) {
-    return [];
-  }
+  return (Array.isArray(base) ? base : [])
+    .map((o) => ({ id: String(o.valor || o.id || ''), nome: String(o.nome || '') }))
+    .filter((o) => o.nome);
 }
 
 // Recolhe as opções atuais do select quando quem escreveu foi o formulario.js.
@@ -2159,9 +2197,11 @@ function preencherCategoriasForm() {
     })));
 
   const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
-  if (sel.dataset.assinaturaCat === assinatura) return;
-
   const escolhido = escolherOpcao(desejado, atual, atualNome);
+
+  // A assinatura sozinha não basta: o formulario.js pode ter deixado o valor
+  // gravado por nome, e nesse caso ele precisa ser corrigido para o id.
+  if (sel.dataset.assinaturaCat === assinatura && String(sel.value || '') === escolhido) return;
 
   sel.innerHTML = '';
   desejado.forEach((o) => {
@@ -2175,6 +2215,8 @@ function preencherCategoriasForm() {
 }
 
 // Subcategorias conhecidas de uma categoria, somando as quatro fontes.
+// O casamento usa o conjunto de chaves do id e do nome, então funciona tanto
+// quando o value é o id quanto quando é o nome gravado no lançamento.
 function subcategoriasConhecidas(catId, catNome) {
   const out = [];
   const vistos = new Set();
@@ -2190,15 +2232,27 @@ function subcategoriasConhecidas(catId, catNome) {
     out.push({ id: String(id || n), nome: n });
   };
 
-  const no = acharNoArvore(catId) || acharNoArvore(catNome);
-  if (no) {
-    no.subcategorias
-      .filter((s) => !s.categoriaId || chaveCategoria(s.categoriaId) === chaveCategoria(no.id))
-      .forEach((s) => push(s.id, s.nome));
+  const chaves = chavesDe(catId, catNome);
+
+  // 1) árvore: nó pelo id ou pelo nome; se não achar, varre a árvore inteira
+  //    por qualquer categoria cuja chave bata com o id ou com o nome.
+  const nos = [];
+  const direto = acharNoArvore(catId) || acharNoArvore(catNome);
+
+  if (direto) {
+    nos.push(direto);
+  } else {
+    (arvoreCategorias || []).forEach((c) => {
+      if (chaves.indexOf(chaveCategoria(c.id)) >= 0 ||
+        chaves.indexOf(chaveCategoria(c.nome)) >= 0) nos.push(c);
+    });
   }
 
-  const chaves = [chaveCategoria(catId), chaveCategoria(catNome)].filter(Boolean);
+  nos.forEach((no) => {
+    (no.subcategorias || []).forEach((s) => push(s.id, s.nome));
+  });
 
+  // 2) histórico de pares dos últimos 24 meses.
   if (paresHistoricos) {
     chaves.forEach((k) => {
       const arr = paresHistoricos.get(k);
@@ -2206,22 +2260,19 @@ function subcategoriasConhecidas(catId, catNome) {
     });
   }
 
-  // Cache local: pares vistos em qualquer sessão ou período.
+  // 3) cache local: pares vistos em qualquer sessão ou período.
   const vivos = carregarParesVivos();
   chaves.forEach((k) => {
     const arr = vivos.get(k);
     if (arr) arr.forEach((s) => push(s.id, s.nome));
   });
 
-  if (catNome) {
-    const alvo = chaveCategoria(catNome);
-
-    estado.itens.forEach((t) => {
-      if (!t.subcategoria) return;
-      if (chaveCategoria(t.categoria) !== alvo) return;
-      push(t.subcategoria, t.subcategoria);
-    });
-  }
+  // 4) lançamentos do período aberto na tela.
+  estado.itens.forEach((t) => {
+    if (!t.subcategoria) return;
+    if (chaves.indexOf(chaveCategoria(t.categoria)) < 0) return;
+    push(t.subcategoria, t.subcategoria);
+  });
 
   return out;
 }
@@ -2288,8 +2339,10 @@ function preencherSubcategoriasForm() {
       catId,
       catNome,
       arvore: arvoreCategorias ? arvoreCategorias.length : 0,
+      noArvore: Boolean(acharNoArvore(catId) || acharNoArvore(catNome)),
       historico: paresHistoricos ? paresHistoricos.size : 0,
       cache: carregarParesVivos().size,
+      base: opcoesOriginais(selSub).length,
       itens: estado.itens.length
     });
   }
@@ -2374,31 +2427,61 @@ function ligarCategoriaForm() {
     preencherCategoriasForm();
     preencherSubcategoriasForm();
   });
+
+  // Uma segunda tentativa forçada, para o caso de a primeira leitura da árvore
+  // ter caído numa rede lenta: sem isso a lista ficava vazia até reabrir.
+  setTimeout(() => {
+    if (arvoreCategorias && arvoreCategorias.length) return;
+
+    carregarArvore(true)
+      .then((a) => {
+        if (!a || !a.length) return;
+        comTrava(() => {
+          preencherCategoriasForm();
+          preencherSubcategoriasForm();
+        });
+      })
+      .catch(() => { /* segue com as outras fontes */ });
+  }, 2500);
 }
 
 // O formulário é criado e aberto por formulario.js, então o vínculo é feito
-// quando o modal deixa de estar oculto.
+// quando o modal deixa de estar oculto. A ligação completa roda uma vez por
+// abertura: antes ela rodava a cada mutação do body, disparando a busca de
+// 24 meses de lançamentos repetidamente.
 let formCatAberto = false;
 let formCatVigiado = false;
+let formCatLigado = false;
 
 function vigiarFormularioCategoria() {
   if (formCatVigiado || typeof document === 'undefined') return;
+
+  if (!document.body) {
+    document.addEventListener('DOMContentLoaded', vigiarFormularioCategoria, { once: true });
+    return;
+  }
+
   formCatVigiado = true;
 
   const tentar = () => {
     const form = document.getElementById('form-transacao');
     const aberto = Boolean(form) && !form.hidden;
 
-    if (aberto) {
-      formCatAberto = true;
-      ligarCategoriaForm();
-      setTimeout(ligarCategoriaForm, 120);
-      setTimeout(ligarCategoriaForm, 400);
-      setTimeout(ligarCategoriaForm, 900);
+    if (!aberto) {
+      formCatAberto = false;
+      formCatLigado = false;
       return;
     }
 
-    formCatAberto = false;
+    if (formCatLigado) return;
+
+    formCatAberto = true;
+    formCatLigado = true;
+
+    ligarCategoriaForm();
+    setTimeout(ligarCategoriaForm, 120);
+    setTimeout(ligarCategoriaForm, 400);
+    setTimeout(ligarCategoriaForm, 900);
   };
 
   const observador = new MutationObserver(tentar);
@@ -2802,6 +2885,7 @@ function mesclarItensFatura(itens, extras) {
 
 // Quanto ainda está em aberto numa fatura. Aceita tanto a transação de fatura
 // (com .fatura aninhada) quanto o objeto cru vindo de app_cartao_faturas.
+// pago numérico é valor pago, não booleano: tratar como flag zerava o usado.
 function emAbertoDaFatura(t) {
   if (!t) return 0;
 
@@ -2810,7 +2894,14 @@ function emAbertoDaFatura(t) {
   }
 
   const total = num(t.valor != null ? t.valor : t.total);
-  const pago = num(t.pagoValor != null ? t.pagoValor : t.valorPago) || (t.pago ? total : 0);
+
+  let pago = 0;
+  const pagoValor = t.pagoValor != null ? t.pagoValor : t.valorPago;
+
+  if (pagoValor != null && pagoValor !== '') pago = num(pagoValor);
+  else if (typeof t.pago === 'number') pago = num(t.pago);
+  else if (t.pago === true) pago = total;
+
   return Math.max(0, total - pago);
 }
 
@@ -3210,8 +3301,12 @@ async function excluirItemFatura(id) {
   estado.itemOcupado = id;
 
   try {
+    // p_id é inteiro na RPC: id não numérico virava NaN e derrubava a chamada
+    // antes de o fallback por transacaoExcluir ser tentado.
+    const numerico = /^\d+$/.test(String(id));
+
     const { error } = await sb.rpc('app_excluir_lancamento_cartao', {
-      p_id: Number(id),
+      p_id: numerico ? Number(id) : String(id),
       p_escopo: 'parcela'
     });
 
