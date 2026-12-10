@@ -9,18 +9,18 @@
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 // As faturas são montadas a partir de app_cartao_faturas (mesma fonte da aba
 // Cartões), e não dependem de cartao_id no retorno de web_listar_transacoes.
-// O rótulo e a data da linha usam o vencimento real do ciclo: uma fatura por
-// mês, no mês em que ela vence. A data em que o dinheiro saiu aparece no
-// calendário e no detalhe do dia, lidos de web_cartao_fatura_pagamentos.
+// O rótulo da fatura usa o vencimento real do cartão, mas a data da linha passa
+// a ser a do último pagamento registrado: a fatura sai do vencimento e aparece
+// no dia em que o dinheiro saiu da conta.
 // O switch da fatura abre o modal de pagamento parcial: aceita valor livre,
 // conta de origem e data do pagamento, acumula em web_cartao_fatura_pagamentos
 // e só quita o ciclo quando a soma alcança o total. O saldo desconta o que já
 // foi pago.
 // O limite usado do cartão é o que ainda está em aberto nas faturas do ciclo,
 // e não o acumulado histórico: cada pagamento devolve limite na proporção paga.
-// Visibilidade: lançamento exclusivo de outro responsável não aparece para mim,
-// com exceção dos lançamentos de cartão, que são sempre visíveis porque a
-// fatura é do cartão e não de um responsável isolado.
+// Categoria e subcategoria são comparadas por chaveCategoria(), que ignora
+// acento, caixa, espaço e "_": o valor gravado no lançamento não precisa ser
+// idêntico ao rótulo da opção para casar no filtro e no formulário.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -252,6 +252,18 @@ function chaveTipo(v) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\s_-]/g, '');
+}
+
+// Chave de comparação de categoria e subcategoria: ignora acento, caixa,
+// espaço e "_". É o que faz "Alimentação", "alimentacao" e "ALIMENTACAO"
+// caírem na mesma opção, tanto no filtro quanto no formulário.
+function chaveCategoria(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s_-]+/g, '')
+    .trim();
 }
 
 function tipoDe(v) {
@@ -648,12 +660,17 @@ function faturaQuitada(t) {
   return total > 0 && pagoFatura(t) >= total - 0.01;
 }
 
-// A linha da fatura é datada pelo vencimento do ciclo, e não pelo pagamento:
-// com a data do pagamento, faturas de meses diferentes caem todas no mesmo dia
-// e a tabela perde a leitura mês a mês. A data em que o dinheiro saiu continua
-// no calendário e no detalhe do dia, que leem web_cartao_fatura_pagamentos.
+// Último pagamento registrado da fatura: define a data da linha na tabela.
 function dataPagamentoFatura(t) {
-  return String((t && t.fatura && t.fatura.vencimento) || '').slice(0, 10);
+  const info = estado.pagamentosFatura[String(t.id)];
+  const listaPag = (info && info.pagamentos) || (t.fatura && t.fatura.pagamentos) || [];
+
+  const dias = listaPag
+    .map((p) => String((p && p.data) || '').slice(0, 10))
+    .filter(Boolean)
+    .sort();
+
+  return dias.length ? dias[dias.length - 1] : '';
 }
 
 function aplicarPagamentoFatura(t, dado) {
@@ -1107,8 +1124,8 @@ async function carregarFaturas() {
 
   await carregarPagamentosFaturas(saida);
 
-  // A linha da fatura fica datada pelo vencimento do ciclo: uma fatura por mês,
-  // no mês em que ela vence.
+  // A linha da fatura passa a ser datada pelo último pagamento registrado:
+  // assim ela sai do vencimento e aparece no dia em que o dinheiro saiu.
   saida.forEach((t) => {
     const dia = dataPagamentoFatura(t);
     if (dia) t.data = dia;
@@ -1212,12 +1229,6 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     if (alvo.matches('[data-lanc-categoria]')) {
       estado.categoria = alvo.value;
       estado.subcategoria = '';
-
-      // Limpa o seletor antes da repintura para não exibir uma subcategoria
-      // da categoria anterior enquanto as novas opções são montadas.
-      const sub = container.querySelector('[data-lanc-subcategoria]');
-      if (sub) sub.value = '';
-
       aplicar();
       return;
     }
@@ -1296,34 +1307,6 @@ function shellHtml() {
 
 /* ==== filtros ==== */
 
-// Regra: um lançamento exclusivo de outra pessoa não aparece para mim.
-// Exceção: lançamento de cartão de crédito (cartao_id) é sempre visível,
-// porque a fatura é do cartão e não de um responsável isolado.
-function visivelParaMim(t, eu) {
-  if (!t) return false;
-
-  const cartao = t.cartao_id || t.cartaoId || null;
-  if (cartao) return true;
-
-  const listaResp = Array.isArray(t.responsaveis)
-    ? t.responsaveis
-    : Array.isArray(t.divisoes)
-      ? t.divisoes
-      : [];
-
-  // Sem rateio gravado: lançamento da casa, visível para todos.
-  if (!listaResp.length) return true;
-
-  const meuId = String((eu && eu.id) || '');
-  if (!meuId) return true;
-
-  return listaResp.some((r) => {
-    if (!r) return false;
-    if (r.eu === true) return true;
-    return String(r.id || r.usuario_id || r.pessoa_id || '') === meuId;
-  });
-}
-
 // opcoes.ignorarBanco: usado nas faturas, porque compra de cartão não tem
 // banco_id e o filtro de conta zeraria a lista.
 function filtrarLista(itens, opcoes) {
@@ -1388,7 +1371,7 @@ function dentroPeriodo(data) {
 }
 
 // Lista exibida na tabela: as faturas vêm de estado.faturas e entram no
-// período pelo vencimento do ciclo.
+// período pela data do pagamento (ou pelo vencimento, quando não há pagamento).
 function filtrarTabela() {
   const agrupar = estado.tipo !== 'despesa' && estado.tipo !== 'receita';
 
@@ -1535,6 +1518,146 @@ function atualizarOpcoes() {
   preencherSelect('[data-lanc-banco]', 'Todas as contas', contas, estado.banco);
 }
 
+/* ==== formulário: categoria e subcategoria condicionadas ==== */
+
+const ROTULO_SEM_CATEGORIA = 'Sem categoria';
+const ROTULO_SEM_SUBCATEGORIA = 'Sem subcategoria';
+
+const SEL_CAT_FORM = ['[data-form-categoria]', '[data-lanc-categoria-form]', 'select[name="categoria"]', '#form-categoria'];
+const SEL_SUB_FORM = ['[data-form-subcategoria]', '[data-lanc-subcategoria-form]', 'select[name="subcategoria"]', '#form-subcategoria'];
+
+// Procura primeiro dentro do modal do formulário, para não confundir com os
+// seletores da barra de filtros, que têm atributos parecidos.
+function acharSelect(lista) {
+  const raiz = document.getElementById('form-transacao');
+
+  if (raiz) {
+    for (let i = 0; i < lista.length; i += 1) {
+      const el = raiz.querySelector(lista[i]);
+      if (el) return el;
+    }
+  }
+
+  for (let i = 0; i < lista.length; i += 1) {
+    const el = document.querySelector(lista[i]);
+    if (el) return el;
+  }
+
+  return null;
+}
+
+function opcao(valor, rotulo, selecionado) {
+  const o = document.createElement('option');
+  o.value = valor;
+  o.textContent = rotulo;
+  if (selecionado) o.selected = true;
+  return o;
+}
+
+// O formulário abre com o rótulo "Sem subcategoria" no campo de categoria
+// porque o placeholder da subcategoria é reaproveitado. Aqui o rótulo vazio
+// é corrigido sem tocar na lista de categorias montada pelo formulario.js.
+function rotularVazioCategoria() {
+  const sel = acharSelect(SEL_CAT_FORM);
+  if (!sel) return;
+
+  Array.from(sel.options).forEach((o) => {
+    if (o.value) return;
+    if (o.textContent.trim() === ROTULO_SEM_CATEGORIA) return;
+    o.textContent = ROTULO_SEM_CATEGORIA;
+  });
+}
+
+// Subcategorias do formulário: só as da categoria escolhida. O valor atual é
+// preservado mesmo quando não aparece na lista derivada dos lançamentos, para
+// não apagar a subcategoria de um lançamento em edição.
+function preencherSubcategoriasForm() {
+  const selCat = acharSelect(SEL_CAT_FORM);
+  const selSub = acharSelect(SEL_SUB_FORM);
+  if (!selSub) return;
+
+  const categoria = selCat ? selCat.value : '';
+  const atual = selSub.value;
+  const lista = [];
+
+  if (categoria) {
+    const alvo = chaveCategoria(categoria);
+
+    estado.itens.forEach((t) => {
+      if (!t.subcategoria) return;
+      if (chaveCategoria(t.categoria) !== alvo) return;
+      if (lista.some((v) => chaveCategoria(v) === chaveCategoria(t.subcategoria))) return;
+      lista.push(t.subcategoria);
+    });
+  }
+
+  lista.sort((a, b) => rotuloCategoria(a).localeCompare(rotuloCategoria(b), 'pt-BR'));
+
+  if (atual && !lista.some((v) => chaveCategoria(v) === chaveCategoria(atual))) {
+    lista.unshift(atual);
+  }
+
+  selSub.innerHTML = '';
+  selSub.appendChild(opcao('', ROTULO_SEM_SUBCATEGORIA, !atual));
+
+  lista.forEach((s) => {
+    selSub.appendChild(opcao(
+      s,
+      rotuloCategoria(s),
+      chaveCategoria(s) === chaveCategoria(atual)
+    ));
+  });
+
+  selSub.disabled = !categoria || !lista.length;
+}
+
+// Liga o evento uma única vez e repinta as duas listas.
+function ligarCategoriaForm() {
+  const selCat = acharSelect(SEL_CAT_FORM);
+
+  if (selCat && selCat.dataset.ligado !== '1') {
+    selCat.dataset.ligado = '1';
+    selCat.addEventListener('change', preencherSubcategoriasForm);
+  }
+
+  rotularVazioCategoria();
+  preencherSubcategoriasForm();
+}
+
+// O formulário é criado e aberto por formulario.js, então o vínculo é feito
+// quando o modal deixa de estar oculto.
+let formCatAberto = false;
+let formCatVigiado = false;
+
+function vigiarFormularioCategoria() {
+  if (formCatVigiado || typeof document === 'undefined') return;
+  formCatVigiado = true;
+
+  const tentar = () => {
+    const form = document.getElementById('form-transacao');
+    const aberto = Boolean(form) && !form.hidden;
+
+    if (aberto && !formCatAberto) {
+      formCatAberto = true;
+      ligarCategoriaForm();
+      setTimeout(ligarCategoriaForm, 160);
+      return;
+    }
+
+    if (!aberto) formCatAberto = false;
+  };
+
+  const observador = new MutationObserver(tentar);
+  observador.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['hidden']
+  });
+
+  tentar();
+}
+
 function atualizarContagem(itens) {
   const el = document.getElementById('lanc-contagem');
   if (el) {
@@ -1664,13 +1787,10 @@ function pintarTabelaInterno() {
     </div>`;
 }
 
-// Toda repintura da tabela avisa os agregados da página. Os ouvintes podem
-// re-renderizar a barra de filtros, então as opções dinâmicas são reescritas
-// depois do aviso — era isso que apagava a subcategoria condicionada.
+// Toda repintura da tabela avisa os agregados da página.
 function pintarTabela() {
   pintarTabelaInterno();
   notificar();
-  atualizarOpcoes();
 }
 
 /* ==== rateio da fatura ==== */
@@ -1790,6 +1910,7 @@ function rateioFaturaHtml(t) {
       ${itens}
     </div>`;
 }
+
 
 /* ==== detalhe ==== */
 
@@ -2503,6 +2624,63 @@ function detalheHtml(t) {
     ${pagamentosFaturaHtml(t)}`;
 }
 
+/* ==== pagamentos da fatura ==== */
+
+function nomeContaPagamento(id) {
+  const alvo = String(id || '');
+  if (!alvo) return '';
+  const achado = (estado.contas || []).find((c) => String(c.id) === alvo);
+  return achado ? String(achado.nome || '') : '';
+}
+
+function pagamentosFaturaHtml(t) {
+  const f = t && t.fatura;
+  if (!f) return '';
+
+  const info = estado.pagamentosFatura[String(t.id)];
+  const listaPag = ((info && info.pagamentos) || f.pagamentos || [])
+    .slice()
+    .sort((a, b) => (String(a.data) < String(b.data) ? 1 : String(a.data) > String(b.data) ? -1 : 0));
+
+  const total = num(f.total);
+  const pago = num(info ? info.pago : f.pago);
+  const restante = Math.max(0, total - pago);
+
+  if (!listaPag.length) {
+    return `
+      <div class="dia-secao">
+        <div class="dia-secao__topo">
+          <span class="dia-secao__titulo">Pagamentos</span>
+          <span class="pill pill--neutro">Nenhum</span>
+        </div>
+        <p class="fatura-pag__vazio">Nenhum pagamento registrado nesta fatura.</p>
+      </div>`;
+  }
+
+  const linhas = listaPag.map((p) => {
+    const conta = nomeContaPagamento(p.banco_id);
+    return `
+      <li class="fatura-pag__item">
+        <span class="fatura-pag__data">${esc(brDataCurta(p.data) || '—')}</span>
+        <span class="fatura-pag__conta">${esc(conta || 'Conta não informada')}</span>
+        <span class="fatura-pag__valor">${brl(p.valor)}</span>
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="dia-secao">
+      <div class="dia-secao__topo">
+        <span class="dia-secao__titulo">Pagamentos</span>
+        <span class="pill pill--neutro">${listaPag.length} ${listaPag.length === 1 ? 'pagamento' : 'pagamentos'}</span>
+      </div>
+      <ul class="fatura-pag__lista">${linhas}</ul>
+      <div class="fatura-pag__rodape">
+        <div><span>Pago</span><strong>${brl(pago)}</strong></div>
+        <div><span>Restante</span><strong>${brl(restante)}</strong></div>
+      </div>
+    </div>`;
+}
+
 function modalShell() {
   let el = document.getElementById('transf-modal');
   if (el) return el;
@@ -2895,7 +3073,7 @@ async function pagarFaturaParcial() {
 
     aplicarPagamentoFatura(t, dado);
 
-    // A linha da fatura continua no vencimento do ciclo.
+    // A linha sai do vencimento e passa a aparecer no dia do pagamento.
     const dia = dataPagamentoFatura(t);
     if (dia) t.data = dia;
 
@@ -3179,12 +3357,8 @@ export async function renderTransferencias(ctx) {
     const ini = String(ctx.inicio).slice(0, 10);
     const fim = String(ctx.fim).slice(0, 10);
 
-    // Lançamento exclusivo de outro responsável fica fora da lista; lançamento
-    // de cartão passa direto, porque a fatura é do cartão.
-    const visiveis = todos.filter((t) => visivelParaMim(t, eu));
-
-    estado.itens = visiveis.filter((t) => t.data >= ini && t.data <= fim);
-    estado.cartaoItens = visiveis.filter((t) => t.cartao_id);
+    estado.itens = todos.filter((t) => t.data >= ini && t.data <= fim);
+    estado.cartaoItens = estado.itens.filter((t) => t.cartao_id);
 
     await carregarFaturas();
     if (estado.ctx !== ctx) return;
@@ -3249,3 +3423,7 @@ if (typeof document !== 'undefined') {
     else if (acao === 'ver') abrirDetalhe(id);
   });
 }
+
+// Liga o vínculo de categoria e subcategoria do formulário assim que o modal
+// de lançamento aparece na tela.
+vigiarFormularioCategoria();
