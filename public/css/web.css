@@ -1582,11 +1582,11 @@ span#user-avatar{
   background:rgba(220,38,38,.06);
 }
 
-/* ---- avatar de pessoa: círculo de 28px ---- */
+/* ---- avatar de pessoa: círculo de 24px ---- */
 .conta-avatar--pessoa{
-  width:28px;
-  height:28px;
-  flex:0 0 28px;
+  width:24px;
+  height:24px;
+  flex:0 0 24px;
   border-radius:50%;
   overflow:hidden;
   background:rgba(15,23,42,.08);
@@ -1604,7 +1604,7 @@ span#user-avatar{
 }
 
 .conta-avatar--pessoa .conta-avatar__letra{
-  font-size:10px;
+  font-size:9px;
   letter-spacing:.02em;
 }
 
@@ -1850,6 +1850,10 @@ span#user-avatar{
   border-radius:18px;
 }
 
+.dia-modal__painel--form .dia-modal__topo{
+  flex:0 0 auto;
+}
+
 .dia-modal__painel--form .dia-modal__cabeca{
   position:relative;
   flex:0 0 auto;
@@ -1892,13 +1896,26 @@ span#user-avatar{
   color:#0F172A;
 }
 
+.dia-modal__painel--form .dia-modal__corpo{
+  flex:1 1 auto;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  padding:14px 0 0;
+}
+
 .form-transacao{
+  flex:1 1 auto;
+  min-height:0;
   display:flex;
   flex-direction:column;
   gap:14px;
-  padding:4px 4px 0 0;
+  padding:0 4px 0 0;
   overflow-y:auto;
-  min-height:0;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;
 }
 
 .form__grade{
@@ -1986,13 +2003,14 @@ span#user-avatar{
 .rateio__lista{
   display:flex;
   flex-direction:column;
-  gap:6px;
+  gap:8px;
 }
 
 .rateio__linha{
-  display:flex;
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
   align-items:center;
-  gap:8px;
+  gap:10px;
   background:#fff;
   border:1px solid #E2E8F0;
   border-radius:10px;
@@ -2003,9 +2021,10 @@ span#user-avatar{
 
 .rateio__check{
   flex:0 0 auto;
-  width:16px;
-  height:16px;
+  width:18px;
+  height:18px;
   margin:0;
+  align-self:center;
   accent-color:#2563EB;
   cursor:pointer;
 }
@@ -2014,7 +2033,6 @@ span#user-avatar{
   display:flex;
   align-items:center;
   gap:8px;
-  flex:1;
   min-width:0;
   cursor:pointer;
 }
@@ -2030,7 +2048,7 @@ span#user-avatar{
 .rateio__campos{
   display:flex;
   gap:6px;
-  flex:0 0 auto;
+  justify-content:flex-end;
 }
 
 .rateio__campo{
@@ -2057,7 +2075,7 @@ span#user-avatar{
 
 .rateio__valor,
 .rateio__pct{
-  width:70px;
+  width:78px;
   border:0;
   outline:0;
   background:transparent;
@@ -2067,6 +2085,8 @@ span#user-avatar{
   color:#0F172A;
   font-variant-numeric:tabular-nums;
 }
+
+.rateio__pct{width:58px}
 
 .rateio__valor:disabled,
 .rateio__pct:disabled{color:#94A3B8}
@@ -2090,9 +2110,11 @@ span#user-avatar{
 .dia-modal__painel--form .form__rodape{
   position:sticky;
   bottom:0;
+  z-index:2;
   display:flex;
   flex-direction:column;
   gap:8px;
+  margin-top:auto;
   padding:12px 0 4px;
   background:#fff;
   border-top:1px solid #EEF2F8;
@@ -2173,9 +2195,9 @@ span#user-avatar{
 
   .form__grade{grid-template-columns:1fr}
 
-  .rateio__linha{flex-wrap:wrap}
-  .rateio__campos{width:100%}
-  .rateio__campo{flex:1}
+  .rateio__linha{grid-template-columns:auto minmax(0,1fr)}
+  .rateio__campos{grid-column:1 / -1;width:100%}
+  .rateio__campo{flex:1 1 0;min-width:0}
   .rateio__valor,
   .rateio__pct{width:100%}
 
