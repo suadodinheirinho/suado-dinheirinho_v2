@@ -1449,6 +1449,9 @@ function preencherSelect(seletor, rotuloVazio, opcoes, valorAtual) {
 }
 
 function atualizarOpcoes() {
+  // O <option> não renderiza HTML: o ícone entra no texto da opção.
+  const comIcone = (icone, rotulo) => (icone ? icone + ' ' + rotulo : rotulo);
+
   const vistos = (campo) => {
     const out = [];
     estado.itens.forEach((t) => {
@@ -1465,7 +1468,12 @@ function atualizarOpcoes() {
     estado.status);
 
   preencherSelect('[data-lanc-categoria]', 'Todas as categorias',
-    vistos((t) => (t.categoria ? { valor: t.categoria, rotulo: rotuloCategoria(t.categoria) } : null)),
+    vistos((t) => (t.categoria
+      ? {
+          valor: t.categoria,
+          rotulo: comIcone(iconeCategoria(t.categoria), rotuloCategoria(t.categoria))
+        }
+      : null)),
     estado.categoria);
 
   // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
@@ -1478,7 +1486,10 @@ function atualizarOpcoes() {
   subs.forEach((t) => {
     if (!t.subcategoria) return;
     if (listaSubs.some((o) => o.valor === t.subcategoria)) return;
-    listaSubs.push({ valor: t.subcategoria, rotulo: rotuloCategoria(t.subcategoria) });
+    listaSubs.push({
+      valor: t.subcategoria,
+      rotulo: comIcone(iconeCategoria(t.subcategoria), rotuloCategoria(t.subcategoria))
+    });
   });
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
