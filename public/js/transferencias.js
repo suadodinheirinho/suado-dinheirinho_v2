@@ -21,9 +21,10 @@
 // Categoria e subcategoria são comparadas por chaveCategoria(), que ignora
 // acento, caixa, espaço e "_": o valor gravado no lançamento não precisa ser
 // idêntico ao rótulo da opção para casar no filtro e no formulário.
-// As subcategorias do formulário vêm da árvore de categorias (presets.js ou
-// categorias.json), e não dos lançamentos já carregados: antes a lista ficava
-// vazia quando o período não tinha nenhum lançamento naquela categoria.
+// No formulário, o value de cada opção é o ID da categoria (ou da subcategoria)
+// e o texto é "ícone + descrição". A lista de subcategorias é filtrada pelo id
+// da categoria escolhida, lendo a árvore de categorias (presets.js ou
+// categorias.json) e usando os lançamentos apenas como complemento.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -72,6 +73,14 @@ function lista(dado, chaves) {
   if (Array.isArray(dado)) return dado;
   const v = pegar(dado, chaves, []);
   return Array.isArray(v) ? v : [];
+}
+
+// Converte um valor escalar em texto. Objetos e arrays viram ''.
+function escalar(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return '';
 }
 
 function iniciaisDe(nome) {
@@ -1529,6 +1538,17 @@ const ROTULO_SEM_SUBCATEGORIA = 'Sem subcategoria';
 const SEL_CAT_FORM = ['[data-form-categoria]', '[data-lanc-categoria-form]', 'select[name="categoria"]', '#form-categoria'];
 const SEL_SUB_FORM = ['[data-form-subcategoria]', '[data-lanc-subcategoria-form]', 'select[name="subcategoria"]', '#form-subcategoria'];
 
+// Chaves aceitas para o id de uma categoria, de uma subcategoria e do vínculo
+// dela com a categoria dona.
+const CHAVES_ID_CAT = ['id', 'categoria_id', 'cat_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
+const CHAVES_ID_SUB = ['id', 'subcategoria_id', 'sub_id', 'codigo', 'code', 'slug', 'key', 'chave', 'uuid'];
+const CHAVES_PAI = ['categoria_id', 'cat_id', 'pai_id', 'parent_id', 'categoria_pai_id', 'id_categoria', 'categoria'];
+
+function idDe(obj, chaves) {
+  if (!obj || typeof obj !== 'object') return '';
+  return escalar(pegar(obj, chaves, ''));
+}
+
 // Procura primeiro dentro do modal do formulário, para não confundir com os
 // seletores da barra de filtros, que têm atributos parecidos.
 function acharSelect(lista) {
@@ -1590,7 +1610,8 @@ function textoDe(v) {
   return '';
 }
 
-function subcategoriasDe(no) {
+// Subcategorias de um nó, já com id e com o id da categoria dona.
+function subcategoriasDe(no, catId) {
   const bruto = pegar(no, [
     'subcategorias', 'subs', 'filhos', 'children', 'itens', 'subcategoria', 'sub'
   ], null);
@@ -1598,23 +1619,98 @@ function subcategoriasDe(no) {
   if (!bruto) return [];
 
   const arr = Array.isArray(bruto) ? bruto : [bruto];
-  return arr.map(textoDe).filter(Boolean);
+  const out = [];
+
+  arr.forEach((s) => {
+    const nome = textoDe(s);
+    if (!nome) return;
+
+    const id = idDe(s, CHAVES_ID_SUB) || nome;
+    const pai = idDe(s, CHAVES_PAI) || catId || '';
+
+    out.push({ id, nome, categoriaId: String(pai) });
+  });
+
+  return out;
 }
 
-function normalizarArvore(dado) {
-  const raiz = Array.isArray(dado)
-    ? dado
-    : (pegar(dado, ['categorias', 'arvore', 'tree', 'itens', 'dados', 'lista'], null) || []);
+function noDe(no) {
+  if (!no) return null;
+  const nome = textoDe(no);
+  if (!nome) return null;
 
-  if (!Array.isArray(raiz)) return [];
+  const id = idDe(no, CHAVES_ID_CAT) || nome;
+  return { id, nome, subcategorias: subcategoriasDe(no, id) };
+}
+
+// Uma lista plana de subcategorias na raiz é distribuída para a categoria
+// dona, casando pelo categoria_id. É o que permite filtrar a lista pelo id.
+function distribuirSubs(categorias, raiz) {
+  const flat = pegar(raiz, ['subcategorias', 'subs'], null);
+  if (!Array.isArray(flat) || !flat.length) return categorias;
+
+  flat.forEach((s) => {
+    const nome = textoDe(s);
+    if (!nome) return;
+
+    const id = idDe(s, CHAVES_ID_SUB) || nome;
+    const pai = idDe(s, CHAVES_PAI);
+    if (!pai) return;
+
+    const alvo = categorias.find((c) =>
+      chaveCategoria(c.id) === chaveCategoria(pai) ||
+      chaveCategoria(c.nome) === chaveCategoria(pai));
+
+    if (!alvo) return;
+    if (alvo.subcategorias.some((x) => chaveCategoria(x.nome) === chaveCategoria(nome))) return;
+
+    alvo.subcategorias.push({ id, nome, categoriaId: alvo.id });
+  });
+
+  return categorias;
+}
+
+// Aceita três formatos:
+//   [ { id, nome, subcategorias: [...] }, ... ]
+//   { categorias: [ ... ], subcategorias: [ { categoria_id, ... } ] }
+//   { "Alimentação": ["Mercado", ...], "Transporte": { id, nome, subs: [...] } }
+function normalizarArvore(dado) {
+  if (!dado) return [];
+
+  if (Array.isArray(dado)) {
+    return dado.map(noDe).filter(Boolean);
+  }
+
+  if (typeof dado !== 'object') return [];
+
+  const direto = pegar(dado, ['categorias', 'arvore', 'tree', 'itens', 'dados', 'lista'], null);
+  if (Array.isArray(direto)) {
+    return distribuirSubs(direto.map(noDe).filter(Boolean), dado);
+  }
 
   const saida = [];
 
-  raiz.forEach((no) => {
-    if (!no) return;
-    const nome = textoDe(no);
-    if (!nome) return;
-    saida.push({ nome, subcategorias: subcategoriasDe(no) });
+  Object.keys(dado).forEach((chave) => {
+    const v = dado[chave];
+    if (!v) return;
+
+    if (Array.isArray(v)) {
+      const subs = v.map((s) => {
+        const nome = textoDe(s);
+        if (!nome) return null;
+        return { id: idDe(s, CHAVES_ID_SUB) || nome, nome, categoriaId: chave };
+      }).filter(Boolean);
+
+      if (subs.length) saida.push({ id: chave, nome: chave, subcategorias: subs });
+      return;
+    }
+
+    if (typeof v === 'object') {
+      const nome = textoDe(v) || chave;
+      const id = idDe(v, CHAVES_ID_CAT) || chave;
+      const subs = subcategoriasDe(v, id);
+      if (subs.length) saida.push({ id, nome, subcategorias: subs });
+    }
   });
 
   return saida;
@@ -1674,94 +1770,207 @@ async function carregarArvore() {
   return arvorePromessa;
 }
 
-function subcategoriasDaArvore(categoria) {
-  if (!arvoreCategorias || !categoria) return [];
+// Aceita id ou nome: o value do select é o id, mas o lançamento em edição
+// pode trazer o nome gravado.
+function acharNoArvore(valor) {
+  if (!arvoreCategorias || !valor) return null;
+  const alvo = chaveCategoria(valor);
 
-  const alvo = chaveCategoria(categoria);
-  const no = arvoreCategorias.find((c) => chaveCategoria(c.nome) === alvo);
-
-  return no ? no.subcategorias.slice() : [];
+  return arvoreCategorias.find((c) =>
+    chaveCategoria(c.id) === alvo || chaveCategoria(c.nome) === alvo) || null;
 }
 
-// Dispara a leitura da árvore e repinta o select quando ela chega.
+// Dispara a leitura da árvore e repinta os selects quando ela chega.
 function garantirArvore() {
   if (arvoreCategorias) return;
 
   carregarArvore()
     .then(() => {
       if (!arvoreCategorias || !arvoreCategorias.length) return;
-      comTrava(preencherSubcategoriasForm);
+      comTrava(() => {
+        preencherCategoriasForm();
+        preencherSubcategoriasForm();
+      });
     })
-    .catch(() => { /* sem árvore: cai na lista dos lançamentos */ });
+    .catch(() => { /* sem árvore: fica o que o formulario.js montou */ });
 }
 
-// O formulário abre com o rótulo "Sem subcategoria" no campo de categoria
-// porque o placeholder da subcategoria é reaproveitado. Aqui o rótulo vazio
-// é corrigido sem tocar na lista de categorias montada pelo formulario.js.
-function rotularVazioCategoria() {
+/* ---- opções: texto "ícone + descrição", value = id ---- */
+
+// Remove o ícone/emoji do começo do texto para recuperar a descrição.
+function nomeLimpo(texto) {
+  const s = String(texto === null || texto === undefined ? '' : texto).trim();
+  if (!s) return '';
+  const limpo = s.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+  return limpo || s;
+}
+
+function comIcone(icone, rotulo) {
+  const r = String(rotulo === null || rotulo === undefined ? '' : rotulo);
+  if (!icone) return r;
+  if (r.indexOf(icone) === 0) return r;
+  return icone + ' ' + r;
+}
+
+function opcoesDe(sel) {
+  return Array.from(sel.options).map((o) => ({
+    valor: String(o.value || ''),
+    rotulo: String(o.textContent || ''),
+    nome: nomeLimpo(o.textContent) || String(o.dataset.nome || '')
+  }));
+}
+
+function nomeDaOpcao(sel, valor) {
+  if (!sel) return '';
+  const alvo = String(valor === null || valor === undefined ? '' : valor);
+  if (!alvo) return '';
+
+  const op = Array.from(sel.options).find((o) => String(o.value) === alvo);
+  if (!op) return '';
+
+  return nomeLimpo(op.textContent) || String(op.dataset.nome || '') || alvo;
+}
+
+// Escolhe o valor a marcar: primeiro pelo id, depois pelo nome.
+function escolherOpcao(desejado, atual, atualNome) {
+  const alvoId = String(atual === null || atual === undefined ? '' : atual);
+  if (alvoId && desejado.some((o) => o.valor === alvoId)) return alvoId;
+
+  const chaves = [chaveCategoria(atualNome), chaveCategoria(atual)].filter(Boolean);
+
+  for (let i = 0; i < chaves.length; i += 1) {
+    const achado = desejado.find((o) => chaveCategoria(o.nome || o.rotulo) === chaves[i]);
+    if (achado) return achado.valor;
+  }
+
+  return '';
+}
+
+// Categoria do formulário: value = id, texto = ícone + descrição.
+// Parte das opções que o formulario.js já montou (para não perder categoria
+// fora da árvore) e completa com a árvore, trocando nome por id.
+function preencherCategoriasForm() {
   const sel = acharSelect(SEL_CAT_FORM);
   if (!sel) return;
 
-  Array.from(sel.options).forEach((o) => {
-    if (o.value) return;
-    if (o.textContent === ROTULO_SEM_CATEGORIA) return;
-    o.textContent = ROTULO_SEM_CATEGORIA;
+  const atual = String(sel.value || '');
+  const atualNome = nomeDaOpcao(sel, atual);
+
+  const entradas = [];
+
+  const push = (id, nome) => {
+    const nomeFinal = String(nome || '').trim();
+    if (!nomeFinal) return;
+
+    const chave = chaveCategoria(nomeFinal);
+    if (!chave) return;
+    if (entradas.some((e) => chaveCategoria(e.nome) === chave)) return;
+
+    entradas.push({ id: String(id || nomeFinal), nome: nomeFinal });
+  };
+
+  opcoesDe(sel).forEach((o) => {
+    if (!o.valor) return;
+    const no = acharNoArvore(o.nome) || acharNoArvore(o.valor);
+    push(no ? no.id : o.valor, no ? no.nome : o.nome);
   });
+
+  (arvoreCategorias || []).forEach((c) => push(c.id, c.nome));
+
+  entradas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+
+  const desejado = [{ valor: '', rotulo: ROTULO_SEM_CATEGORIA, nome: '' }]
+    .concat(entradas.map((e) => ({
+      valor: e.id,
+      rotulo: comIcone(iconeCategoria(e.nome), e.nome),
+      nome: e.nome
+    })));
+
+  const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
+  if (sel.dataset.assinaturaCat === assinatura) return;
+
+  const escolhido = escolherOpcao(desejado, atual, atualNome);
+
+  sel.innerHTML = '';
+  desejado.forEach((o) => {
+    const el = opcao(o.valor, o.rotulo, o.valor === escolhido);
+    if (o.nome) el.dataset.nome = o.nome;
+    sel.appendChild(el);
+  });
+
+  sel.value = escolhido;
+  sel.dataset.assinaturaCat = assinatura;
 }
 
-// Subcategorias do formulário: as da árvore de categorias mais as que já
-// existem em lançamentos da mesma categoria. Antes a lista vinha só dos
-// lançamentos, e ficava vazia quando o período não tinha nenhum.
-// O valor atual é preservado mesmo quando não aparece na lista derivada, para
-// não apagar a subcategoria de um lançamento em edição.
-// A assinatura evita reescrever o select quando nada mudou — sem isso o
-// observer do formulário entraria em laço.
+// Subcategorias do formulário: value = id da subcategoria, texto = ícone +
+// descrição, e a lista é filtrada pelo id da categoria escolhida.
+// Os lançamentos do período entram apenas como complemento.
 function preencherSubcategoriasForm() {
   const selCat = acharSelect(SEL_CAT_FORM);
   const selSub = acharSelect(SEL_SUB_FORM);
   if (!selSub) return;
 
-  const categoria = selCat ? selCat.value : '';
-  const atual = selSub.value;
+  const catId = selCat ? String(selCat.value || '') : '';
+  const catNome = selCat ? nomeDaOpcao(selCat, catId) : '';
+
+  const atual = String(selSub.value || '');
+  const atualNome = nomeDaOpcao(selSub, atual);
+
+  const no = acharNoArvore(catId) || acharNoArvore(catNome);
+
   const lista = [];
 
-  const adicionar = (v) => {
-    if (!v) return;
-    if (lista.some((x) => chaveCategoria(x) === chaveCategoria(v))) return;
-    lista.push(v);
+  const push = (id, nome) => {
+    const nomeFinal = String(nome || '').trim();
+    if (!nomeFinal) return;
+
+    const chave = chaveCategoria(nomeFinal);
+    if (!chave) return;
+    if (lista.some((s) => chaveCategoria(s.nome) === chave)) return;
+
+    lista.push({ id: String(id || nomeFinal), nome: nomeFinal });
   };
 
-  if (categoria) {
-    subcategoriasDaArvore(categoria).forEach(adicionar);
+  if (no) {
+    no.subcategorias
+      .filter((s) => !s.categoriaId || chaveCategoria(s.categoriaId) === chaveCategoria(no.id))
+      .forEach((s) => push(s.id, s.nome));
+  }
 
-    const alvo = chaveCategoria(categoria);
+  if (catNome) {
+    const alvo = chaveCategoria(catNome);
 
     estado.itens.forEach((t) => {
       if (!t.subcategoria) return;
       if (chaveCategoria(t.categoria) !== alvo) return;
-      adicionar(t.subcategoria);
+      push(t.subcategoria, t.subcategoria);
     });
   }
 
-  lista.sort((a, b) => rotuloCategoria(a).localeCompare(rotuloCategoria(b), 'pt-BR'));
+  lista.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
-  if (atual && !lista.some((v) => chaveCategoria(v) === chaveCategoria(atual))) {
-    lista.unshift(atual);
-  }
-
-  const desejado = [{ valor: '', rotulo: ROTULO_SEM_SUBCATEGORIA }]
-    .concat(lista.map((s) => ({ valor: s, rotulo: rotuloCategoria(s) })));
+  const desejado = [{ valor: '', rotulo: ROTULO_SEM_SUBCATEGORIA, nome: '' }]
+    .concat(lista.map((s) => ({
+      valor: s.id,
+      rotulo: comIcone(iconeCategoria(s.nome), s.nome),
+      nome: s.nome
+    })));
 
   const assinatura = desejado.map((o) => o.valor + '\u0000' + o.rotulo).join('\u0001');
-  const desabilitado = !categoria || lista.length === 0;
+  const desabilitado = !catId || lista.length === 0;
 
   if (selSub.dataset.assinatura === assinatura && selSub.disabled === desabilitado) return;
 
+  const escolhido = escolherOpcao(desejado, atual, atualNome);
+
   selSub.innerHTML = '';
   desejado.forEach((o) => {
-    selSub.appendChild(opcao(o.valor, o.rotulo, chaveCategoria(o.valor) === chaveCategoria(atual)));
+    const el = opcao(o.valor, o.rotulo, o.valor === escolhido);
+    if (o.nome) el.dataset.nome = o.nome;
+    selSub.appendChild(el);
   });
 
+  selSub.value = escolhido;
   selSub.disabled = desabilitado;
   selSub.dataset.assinatura = assinatura;
 }
@@ -1770,7 +1979,7 @@ let obsCat = null;
 let obsSub = null;
 
 // Observa as opções dos dois selects. O formulario.js repovoa a categoria
-// depois de abrir o modal, e era isso que desfazia o rótulo "Sem categoria".
+// depois de abrir o modal, e é aqui que os values viram ids de novo.
 function vigiarOpcoesForm() {
   const selCat = acharSelect(SEL_CAT_FORM);
   const selSub = acharSelect(SEL_SUB_FORM);
@@ -1781,7 +1990,7 @@ function vigiarOpcoesForm() {
     obsCat = new MutationObserver(() => {
       if (escrevendoForm) return;
       comTrava(() => {
-        rotularVazioCategoria();
+        preencherCategoriasForm();
         preencherSubcategoriasForm();
       });
     });
@@ -1818,7 +2027,7 @@ function ligarCategoriaForm() {
   garantirArvore();
 
   comTrava(() => {
-    rotularVazioCategoria();
+    preencherCategoriasForm();
     preencherSubcategoriasForm();
   });
 }
