@@ -9,9 +9,9 @@
 // Notifica ouvintes a cada mudança de filtro para os agregados da página.
 // As faturas são montadas a partir de app_cartao_faturas (mesma fonte da aba
 // Cartões), e não dependem de cartao_id no retorno de web_listar_transacoes.
-// O rótulo da fatura usa o vencimento real do cartão, mas a data da linha passa
-// a ser a do último pagamento registrado: a fatura sai do vencimento e aparece
-// no dia em que o dinheiro saiu da conta.
+// O rótulo e a data da linha usam o vencimento real do ciclo: uma fatura por
+// mês, no mês em que ela vence. A data em que o dinheiro saiu aparece no
+// calendário e no detalhe do dia, lidos de web_cartao_fatura_pagamentos.
 // O switch da fatura abre o modal de pagamento parcial: aceita valor livre,
 // conta de origem e data do pagamento, acumula em web_cartao_fatura_pagamentos
 // e só quita o ciclo quando a soma alcança o total. O saldo desconta o que já
@@ -645,17 +645,12 @@ function faturaQuitada(t) {
   return total > 0 && pagoFatura(t) >= total - 0.01;
 }
 
-// Último pagamento registrado da fatura: define a data da linha na tabela.
+// A linha da fatura é datada pelo vencimento do ciclo, e não pelo pagamento:
+// com a data do pagamento, faturas de meses diferentes caem todas no mesmo dia
+// e a tabela perde a leitura mês a mês. A data em que o dinheiro saiu continua
+// no calendário e no detalhe do dia, que leem web_cartao_fatura_pagamentos.
 function dataPagamentoFatura(t) {
-  const info = estado.pagamentosFatura[String(t.id)];
-  const listaPag = (info && info.pagamentos) || (t.fatura && t.fatura.pagamentos) || [];
-
-  const dias = listaPag
-    .map((p) => String((p && p.data) || '').slice(0, 10))
-    .filter(Boolean)
-    .sort();
-
-  return dias.length ? dias[dias.length - 1] : '';
+  return String((t && t.fatura && t.fatura.vencimento) || '').slice(0, 10);
 }
 
 // A RPC devolve a conta do pagamento em formatos diferentes: id puro, nome
