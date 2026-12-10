@@ -1212,6 +1212,12 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     if (alvo.matches('[data-lanc-categoria]')) {
       estado.categoria = alvo.value;
       estado.subcategoria = '';
+
+      // Limpa o seletor antes da repintura para não exibir uma subcategoria
+      // da categoria anterior enquanto as novas opções são montadas.
+      const sub = container.querySelector('[data-lanc-subcategoria]');
+      if (sub) sub.value = '';
+
       aplicar();
       return;
     }
@@ -1462,9 +1468,11 @@ function atualizarOpcoes() {
     vistos((t) => (t.categoria ? { valor: t.categoria, rotulo: rotuloCategoria(t.categoria) } : null)),
     estado.categoria);
 
+  // A subcategoria só existe dentro de uma categoria: sem categoria escolhida
+  // a lista fica vazia e o seletor desabilitado.
   const subs = estado.categoria
     ? estado.itens.filter((t) => t.categoria === estado.categoria)
-    : estado.itens;
+    : [];
 
   const listaSubs = [];
   subs.forEach((t) => {
@@ -1474,7 +1482,19 @@ function atualizarOpcoes() {
   });
   listaSubs.sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
 
-  preencherSelect('[data-lanc-subcategoria]', 'Todas as subcategorias', listaSubs, estado.subcategoria);
+  // Uma subcategoria que não pertence mais à categoria escolhida é descartada
+  // aqui, antes de filtrarTabela(), para não zerar a lista silenciosamente.
+  const atualSub = listaSubs.some((o) => o.valor === estado.subcategoria)
+    ? estado.subcategoria
+    : '';
+  estado.subcategoria = atualSub;
+
+  preencherSelect('[data-lanc-subcategoria]',
+    estado.categoria ? 'Todas as subcategorias' : 'Escolha uma categoria',
+    listaSubs, atualSub);
+
+  const selSub = document.querySelector('[data-lanc-subcategoria]');
+  if (selSub) selSub.disabled = !estado.categoria || !listaSubs.length;
 
   const pessoas = [];
   estado.itens.forEach((t) => {
@@ -1630,10 +1650,13 @@ function pintarTabelaInterno() {
     </div>`;
 }
 
-// Toda repintura da tabela avisa os agregados da página.
+// Toda repintura da tabela avisa os agregados da página. Os ouvintes podem
+// re-renderizar a barra de filtros, então as opções dinâmicas são reescritas
+// depois do aviso — era isso que apagava a subcategoria condicionada.
 function pintarTabela() {
   pintarTabelaInterno();
   notificar();
+  atualizarOpcoes();
 }
 
 /* ==== rateio da fatura ==== */
