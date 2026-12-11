@@ -1134,6 +1134,15 @@ function vencimentoDe(ciclo, cartao) {
   return iso(new Date(alvoAno, alvoMes, d));
 }
 
+// O rótulo segue o mês do vencimento: compras de novembro com vencimento em
+// dezembro aparecem como "Fatura Dezembro 2026".
+function rotuloFatura(venc) {
+  const p = String(venc || '').slice(0, 10).split('-');
+  if (p.length < 3) return 'Fatura do ciclo';
+  const nome = MESES[Number(p[1]) - 1] || '';
+  return 'Fatura ' + capitalizar(nome) + ' ' + p[0];
+}
+
 // Faturas montadas a partir de app_cartao_faturas: não dependem de cartao_id
 // no retorno de web_listar_transacoes, que era o que zerava a lista.
 async function carregarFaturas() {
