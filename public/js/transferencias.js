@@ -1105,7 +1105,9 @@ function vencimentoDe(ciclo, cartao) {
   const fim = String((ciclo && ciclo.fim) || '').slice(0, 10);
   const dia = cartao ? num(cartao.diaVencimento) : 0;
 
-  if (bruto && bruto !== fim) return bruto;
+  // O vencimento só é aceito quando cai depois do fechamento. Valor igual ou
+  // anterior ao fim do ciclo é o vencimento de outra fatura.
+  if (bruto && fim && bruto > fim) return bruto;
   if (!dia || !fim) return bruto || fim;
 
   const p = fim.split('-');
@@ -1113,20 +1115,23 @@ function vencimentoDe(ciclo, cartao) {
 
   const ano = Number(p[0]);
   const mes = Number(p[1]);
-  if (!Number.isFinite(ano) || !Number.isFinite(mes)) return bruto || fim;
+  const diaFim = Number(p[2]);
+  if (!Number.isFinite(ano) || !Number.isFinite(mes) || !Number.isFinite(diaFim)) {
+    return bruto || fim;
+  }
 
-  const ultimo = new Date(ano, mes + 1, 0).getDate();
+  // Vence no mesmo mês quando o dia do vencimento é maior que o do fechamento;
+  // caso contrário, no mês seguinte.
+  let alvoAno = ano;
+  let alvoMes = mes - 1;
+  if (dia <= diaFim) {
+    alvoMes += 1;
+    if (alvoMes > 11) { alvoMes = 0; alvoAno += 1; }
+  }
+
+  const ultimo = new Date(alvoAno, alvoMes + 1, 0).getDate();
   const d = Math.min(Math.max(Math.trunc(dia), 1), ultimo);
-  return iso(new Date(ano, mes, d));
-}
-
-// O rótulo segue o mês do vencimento: compras de novembro com vencimento em
-// janeiro aparecem como "Fatura Janeiro 2027".
-function rotuloFatura(venc) {
-  const p = String(venc || '').slice(0, 10).split('-');
-  if (p.length < 3) return 'Fatura do ciclo';
-  const nome = MESES[Number(p[1]) - 1] || '';
-  return 'Fatura ' + capitalizar(nome) + ' ' + p[0];
+  return iso(new Date(alvoAno, alvoMes, d));
 }
 
 // Faturas montadas a partir de app_cartao_faturas: não dependem de cartao_id

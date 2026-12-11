@@ -278,6 +278,7 @@ function sincronizarFormaPagamento(forma) {
   const ajuda = el('ft-banco-ajuda');
   if (ajuda) ajuda.hidden = !cartaoId;
 
+  sincronizarAvancado();
   sincronizarParcelamento();
 }
 
@@ -499,6 +500,103 @@ function montarRateio() {
   resumoRateio();
 }
 
+/* ==== opções avançadas ==== */
+function cartaoSelecionado() {
+  const id = cartaoDaForma(valorDe('forma_pagamento'));
+  if (!id) return null;
+  return estado.cartoes.find((c) => Number(pegar(c, ['id', 'cartao_id'], 0)) === id) || null;
+}
+
+// Mês da fatura pelo ciclo do cartão: dia da compra acima do fechamento
+// empurra o lançamento para o ciclo seguinte.
+function referenciaAutomatica() {
+  const cartao = cartaoSelecionado();
+  if (!cartao) return '';
+  const fechamento = Number(pegar(cartao, ['dia_fechamento', 'fechamento'], 0));
+  if (!fechamento) return '';
+  const partes = String(valorDe('data') || hojeISO()).split('-');
+  const ano = Number(partes[0]);
+  const mes = Number(partes[1]);
+  const dia = Number(partes[2]);
+  if (!ano || !mes || !dia) return '';
+  let anoRef = ano;
+  let mesRef = mes;
+  if (dia > fechamento) {
+    mesRef += 1;
+    if (mesRef > 12) {
+      mesRef = 1;
+      anoRef += 1;
+    }
+  }
+  return anoRef + '-' + String(mesRef).padStart(2, '0');
+}
+
+function sincronizarAvancado() {
+  const entrada = campo('fatura_ref');
+  if (!entrada) return;
+  const cartao = cartaoSelecionado();
+  entrada.disabled = !cartao;
+  const auto = referenciaAutomatica();
+  entrada.placeholder = auto || 'AAAA-MM';
+  const dica = el('ft-fatura-auto');
+  if (!dica) return;
+  if (!cartao) {
+    dica.textContent = 'Escolha um cartão na forma de pagamento para usar este campo.';
+    return;
+  }
+  dica.textContent = auto
+    ? 'Automático pelo ciclo: ' + auto
+    : 'Cartão sem dia de fechamento definido.';
+}
+
+function montarAvancado() {
+  if (el('ft-avancado')) return;
+  const rateio = el('ft-rateio');
+  if (!rateio || !rateio.parentNode) return;
+
+  const secao = document.createElement('section');
+  secao.id = 'ft-avancado';
+  secao.className = 'avancado';
+  secao.innerHTML =
+    '<button type="button" class="avancado__toggle" data-avancado-toggle aria-expanded="false" aria-controls="ft-avancado-corpo">' +
+      '<span class="avancado__seta" aria-hidden="true">▶</span>' +
+      '<span>Opções avançadas</span>' +
+    '</button>' +
+    '<div class="avancado__corpo" id="ft-avancado-corpo" hidden>' +
+      '<div class="avancado__campo">' +
+        '<label class="avancado__rotulo" for="fatura_ref">Fatura de referência</label>' +
+        '<input type="month" id="fatura_ref" name="fatura_ref" autocomplete="off">' +
+        '<p class="avancado__ajuda">Mês da fatura em que este lançamento deve entrar. Vazio usa o ciclo do cartão.</p>' +
+        '<p class="avancado__automatico" id="ft-fatura-auto"></p>' +
+      '</div>' +
+    '</div>';
+
+  rateio.parentNode.insertBefore(secao, rateio);
+
+  const botao = secao.querySelector('[data-avancado-toggle]');
+  const corpo = secao.querySelector('#ft-avancado-corpo');
+  if (botao && corpo) {
+    botao.addEventListener('click', () => {
+      const aberto = botao.getAttribute('aria-expanded') === 'true';
+      botao.setAttribute('aria-expanded', aberto ? 'false' : 'true');
+      corpo.hidden = aberto;
+    });
+  }
+
+  const entrada = secao.querySelector('#fatura_ref');
+  if (entrada) entrada.addEventListener('input', sincronizarAvancado);
+
+  sincronizarAvancado();
+}
+
+function preencherAvancado(item) {
+  const entrada = campo('fatura_ref');
+  if (!entrada) return;
+  const bruto = String(pegar(item, ['fatura_ref', 'fatura_referencia', 'referencia_fatura'], '') || '');
+  entrada.value = /^\d{4}-\d{2}$/.test(bruto) ? bruto : '';
+  sincronizarAvancado();
+}
+
 /* ==== montagem ==== */
 
 function montar() {
@@ -534,13 +632,13 @@ function montar() {
             <div class="campo campo--largo">
               <label class="campo__rotulo" for="ft-descricao">Descrição</label>
               <input id="ft-descricao" name="descricao" type="text" maxlength="120"
-                     autocomplete="off" placeholder="Ex.: Mercado do mês">
+                    autocomplete="off" placeholder="Ex.: Mercado do mês">
             </div>
 
             <div class="campo">
               <label class="campo__rotulo" for="ft-valor">Valor</label>
               <input id="ft-valor" name="valor" type="text" inputmode="decimal"
-                     autocomplete="off" placeholder="0,00">
+                    autocomplete="off" placeholder="0,00">
             </div>
 
             <div class="campo">
@@ -614,6 +712,7 @@ function montar() {
 
   const selParcelas = campo('parcelas_total');
   if (selParcelas) preencherParcelas(selParcelas);
+  montarAvancado();
 }
 
 /* ==== abertura e preenchimento ==== */
@@ -683,6 +782,7 @@ function preencherCampos(item) {
   }
   if (campo('valor_modo')) campo('valor_modo').value = 'total';
   sincronizarParcelamento();
+  preencherAvancado(item);
 }
 
 async function carregarApoio() {
@@ -705,6 +805,7 @@ async function carregarApoio() {
 
 export async function abrirFormulario({ item = null, onSalvo = null } = {}) {
   montar();
+  montarAvancado();
 
   const raiz = el('form-transacao');
   if (!raiz) return;
@@ -829,6 +930,7 @@ function coletar() {
     subcategoria: valorDe('subcategoria') || null,
     status: valorDe('status') || 'pago',
     primeiro_vencimento: cartaoId ? null : (valorDe('primeiro_vencimento') || null),
+    fatura_ref: cartaoId ? (valorDe('fatura_ref') || null) : null,
     divisoes: marcados.map((r) => ({
       usuario_id: Number(r.id),
       valor: reais(r.valor)
@@ -955,6 +1057,11 @@ function ligarEventos() {
 
     if (alvo.name === 'forma_pagamento') {
       sincronizarFormaPagamento(alvo.value);
+      return;
+    }
+
+    if (alvo.name === 'data') {
+      sincronizarAvancado();
       return;
     }
 
