@@ -117,7 +117,7 @@ function inicioSemana(d) {
 }
 
 function diasEntre(a, b) {
-  return Math.round((b - a) / 86400000) + 1;
+  return Math.round((b - a) / 8640000) + 1;
 }
 
 function dataLonga(chave) {
@@ -255,7 +255,9 @@ function bancoHtml() {
 
 function navegadorHtml(p) {
   const travado = estado.modo === 'livre';
-  const podeProximo = !travado && estado.deslocamento < 0;
+  // A visão do futuro é permitida em todos os modos com deslocamento:
+  // só o Livre fica sem setas, porque lá o período é digitado à mão.
+  const podeProximo = !travado;
 
   return `
     <div class="navegador">
@@ -939,10 +941,8 @@ function ligarControles() {
 
       const acao = nav.dataset.nav;
       if (acao === 'prev') estado.deslocamento -= 1;
-      else if (acao === 'next') {
-        if (estado.deslocamento >= 0) return;
-        estado.deslocamento += 1;
-      } else estado.deslocamento = 0;
+      else if (acao === 'next') estado.deslocamento += 1;
+      else estado.deslocamento = 0;
 
       renderizar();
       return;
