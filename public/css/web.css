@@ -3477,3 +3477,115 @@ span#user-avatar{
   border-radius: 999px;
 }
 
+/* ==== opções avançadas — independente da classe do contêiner ==== */
+details {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 0 12px;
+  margin: 6px 0 0;
+  overflow: hidden;
+}
+
+details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -12px;
+  padding: 11px 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #475569;
+  transition: background .15s ease, color .15s ease;
+}
+
+details > summary::-webkit-details-marker { display: none; }
+details > summary::marker { content: ""; }
+
+details > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform .15s ease;
+}
+
+details[open] > summary::before { transform: rotate(90deg); }
+details > summary:hover { background: #eef2f7; color: #0f172a; }
+details[open] > summary { border-bottom: 1px solid #e2e8f0; }
+
+details > *:not(summary) { margin-top: 12px; }
+details > *:last-child { margin-bottom: 12px; }
+
+details label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+details input,
+details select {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #dbe3ee;
+  border-radius: 10px;
+  background: #fff;
+  font-family: inherit;
+  font-size: 14px;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+details input[type="date"] {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+details input:focus,
+details select:focus {
+  outline: 2px solid #bfdbfe;
+  border-color: #60a5fa;
+}
+
+details .form__grade { grid-template-columns: minmax(0, 1fr); }
+
+details p,
+details small,
+details .campo__dica {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+/* rodapé fixo sem sobrepor o último bloco do formulário */
+.form__rodape {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 8px;
+  padding: 12px 0;
+  background: #fff;
+  box-shadow: 0 -12px 20px -16px rgba(15, 23, 42, .5);
+}
+
+.form__rodape::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -16px;
+  right: -16px;
+  height: 1px;
+  background: #e2e8f0;
+}
