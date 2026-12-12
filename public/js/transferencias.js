@@ -2,6 +2,8 @@
 // Tabela única de lançamentos: transações, transferências e pagamentos de fatura.
 // Sem agrupamento por data. Suporta múltiplos responsáveis (rateio).
 // A barra de filtros é renderizada no nível da página (filtrosLancamentosHtml).
+// A barra fica atrás do botão "Filtros": no celular ela começa oculta e o
+// botão revela; no desktop começa visível. A escolha do usuário persiste.
 // Paginação fixa de 10 registros por página.
 // O switch da linha paga a parte do usuário logado quando há mais de um responsável.
 // O selo do valor segue a regra: switch ligado + responsável único = Finalizado;
@@ -1343,42 +1345,87 @@ function opcoesFixas(pares, atual) {
     esc(p[1]) + '</option>').join('');
 }
 
+/* ==== botão "Filtros": esconde a barra para economizar tela ==== */
+
+// null = o usuário ainda não escolheu; aí vale o padrão do tamanho de tela.
+let filtrosAbertos = null;
+
+function filtrosPadraoAbertos() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? !window.matchMedia('(max-width: 768px)').matches
+    : true;
+}
+
+function botaoFiltrosHtml() {
+  return `
+    <button class="filtros-toggle" type="button" data-filtros-toggle
+      aria-expanded="false" aria-controls="filtros-barra-lanc">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+      <span>Filtros</span>
+    </button>`;
+}
+
+function pintarEstadoFiltros(container) {
+  const barra = container ? container.querySelector('.filtros-barra') : null;
+  if (!barra) return;
+
+  const aberto = filtrosAbertos !== null ? filtrosAbertos : filtrosPadraoAbertos();
+  barra.hidden = !aberto;
+
+  const botao = container.querySelector('[data-filtros-toggle]');
+  if (botao) botao.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+}
+
+function alternarFiltros(container) {
+  const barra = container ? container.querySelector('.filtros-barra') : null;
+  if (!barra) return;
+
+  filtrosAbertos = barra.hidden;
+  barra.hidden = !filtrosAbertos;
+
+  const botao = container.querySelector('[data-filtros-toggle]');
+  if (botao) botao.setAttribute('aria-expanded', filtrosAbertos ? 'true' : 'false');
+}
+
 export function filtrosLancamentosHtml() {
   return `
-    <div class="filtros-barra">
-      <label class="busca">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input type="search" data-lanc-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Tipo</span>
-        <select data-lanc-tipo>${opcoesFixas(TIPOS, estado.tipo)}</select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Status</span>
-        <select data-lanc-status><option value="">Todos os status</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Categoria</span>
-        <select data-lanc-categoria><option value="">Todas as categorias</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Subcategoria</span>
-        <select data-lanc-subcategoria><option value="">Todas as subcategorias</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Responsável</span>
-        <select data-lanc-responsavel><option value="">Todos</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Conta</span>
-        <select data-lanc-banco><option value="">Todas as contas</option></select>
-      </label>
-      <label class="campo campo--inline">
-        <span class="campo__rotulo">Ordenar</span>
-        <select data-lanc-ordem>${opcoesFixas(ORDENS, estado.ordem)}</select>
-      </label>
-      <button class="btn-limpar" type="button" data-lanc-limpar>Limpar filtros</button>
+    <div class="filtros-colapso">
+      ${botaoFiltrosHtml()}
+      <div class="filtros-barra" id="filtros-barra-lanc">
+        <label class="busca">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" data-lanc-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Tipo</span>
+          <select data-lanc-tipo>${opcoesFixas(TIPOS, estado.tipo)}</select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Status</span>
+          <select data-lanc-status><option value="">Todos os status</option></select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Categoria</span>
+          <select data-lanc-categoria><option value="">Todas as categorias</option></select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Subcategoria</span>
+          <select data-lanc-subcategoria><option value="">Todas as subcategorias</option></select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Responsável</span>
+          <select data-lanc-responsavel><option value="">Todos</option></select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Conta</span>
+          <select data-lanc-banco><option value="">Todas as contas</option></select>
+        </label>
+        <label class="campo campo--inline">
+          <span class="campo__rotulo">Ordenar</span>
+          <select data-lanc-ordem>${opcoesFixas(ORDENS, estado.ordem)}</select>
+        </label>
+        <button class="btn-limpar" type="button" data-lanc-limpar>Limpar filtros</button>
+      </div>
     </div>`;
 }
 
@@ -1411,6 +1458,12 @@ export function ligarFiltrosLancamentos(container, opcoes) {
   container.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
+
+    if (alvo.closest('[data-filtros-toggle]')) {
+      ev.preventDefault();
+      alternarFiltros(container);
+      return;
+    }
 
     if (!alvo.closest('[data-lanc-limpar]')) return;
 
@@ -1463,6 +1516,7 @@ export function ligarFiltrosLancamentos(container, opcoes) {
   });
 
   sincronizarPeriodoUI();
+  pintarEstadoFiltros(container);
 }
 
 function shellHtml() {
