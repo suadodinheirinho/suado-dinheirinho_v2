@@ -259,12 +259,18 @@ function sincronizarPeriodoUI() {
 
   const faixa = document.querySelector('[data-lanc-periodo-faixa]');
   if (faixa) faixa.textContent = p ? brDataCurta(p.inicio) + ' – ' + brDataCurta(p.fim) : '';
+
+  const campoMes = document.querySelector('[data-lanc-mes]');
+  if (campoMes) campoMes.value = p ? chaveMes(p.inicio) : '';
 }
 
 function irParaPeriodo(inicio, fim) {
   const ini = String(inicio || '').slice(0, 10);
   const f = String(fim || '').slice(0, 10);
   if (!ini || !f) return;
+
+  const atual = periodoVigente();
+  if (atual && atual.inicio === ini && atual.fim === f) return;
 
   estado.periodo = { inicio: ini, fim: f };
 
@@ -1436,7 +1442,6 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     if (!alvo) return;
 
     if (alvo.matches('[data-lanc-mes]')) { irParaMesChave(alvo.value); return; }
-    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
     if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
 
     if (alvo.matches('[data-lanc-categoria]')) {
@@ -4156,20 +4161,6 @@ function ligarTabela(slot) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    const nav = alvo.closest('[data-periodo]');
-    if (nav) {
-      ev.preventDefault();
-      const acao = nav.dataset.periodo;
-      if (acao === 'prev') irParaMes(-1);
-      else if (acao === 'next') irParaMes(1);
-      else if (acao === 'hoje') {
-        const agora = new Date();
-        const lim = limitesDoMes(agora.getFullYear(), agora.getMonth() + 1);
-        if (lim) irParaPeriodo(lim.inicio, lim.fim);
-      }
-      return;
-    }
-
     const pag = alvo.closest('[data-pag]');
     if (pag) {
       ev.preventDefault();
@@ -4281,9 +4272,6 @@ export async function renderTransferencias(ctx) {
   definirBancoFiltro(estado.banco);
   pintarTabela();
 
-  definirBancoFiltro(estado.banco);
-  pintarTabela();
-
   // Aquece a árvore de categorias enquanto a tabela carrega: quando o
   // formulário abrir, as subcategorias já estão em memória.
   carregarArvore().catch(() => { /* sem árvore: seguem histórico e cache */ });
@@ -4378,6 +4366,33 @@ if (typeof document !== 'undefined') {
     else if (acao === 'excluir') excluir(id);
     else if (acao === 'editar') editar(id);
     else if (acao === 'ver') abrirDetalhe(id);
+  });
+}
+
+/* ==== navegação de período: delegação global ==== */
+// O controle é <button>, então o evento é click, não change. A delegação no
+// documento sobrevive à recriação do #transf-corpo e ao ligarTabela.
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (ev) => {
+    if (ev.__lancPeriodo) return;
+
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    const nav = alvo.closest('[data-periodo]');
+    if (!nav) return;
+
+    ev.preventDefault();
+    ev.__lancPeriodo = true;
+
+    const acao = nav.dataset.periodo;
+    if (acao === 'prev') irParaMes(-1);
+    else if (acao === 'next') irParaMes(1);
+    else if (acao === 'hoje') {
+      const agora = new Date();
+      const lim = limitesDoMes(agora.getFullYear(), agora.getMonth() + 1);
+      if (lim) irParaPeriodo(lim.inicio, lim.fim);
+    }
   });
 }
 
