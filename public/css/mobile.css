@@ -364,20 +364,8 @@ Overrides mobile. Carregar DEPOIS de web.css.
   .fatura-item__acoes .btn{flex:1 1 auto}
 }
 
-/* Botão "Filtros": barra oculta no celular, visível no desktop */
-.filtros-colapso {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.filtros .filtros-colapso {
-  grid-column: 1 / -1;
-}
-
+/* ==== Botão "Filtros": barra ocultável (mobile começa oculta) ==== */
 .filtros-toggle {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -403,4 +391,15 @@ Overrides mobile. Carregar DEPOIS de web.css.
 
 .filtros-barra[hidden] {
   display: none !important;
+}
+
+/* A busca nunca colapsa: o campo de texto sempre aparece */
+.filtros-barra .busca {
+  min-width: 220px;
+}
+
+.filtros-barra .busca input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
 }
