@@ -601,8 +601,13 @@ function montarAvancado() {
 
   fixarCaixa(secao, {
     display: 'block',
+    flex: '0 0 auto',
+    'flex-grow': '0',
+    'flex-shrink': '0',
+    'flex-basis': 'auto',
+    'align-self': 'stretch',
     height: 'auto',
-    'min-height': '0',
+    'min-height': '40px',
     overflow: 'hidden',
     border: '1px solid #E2E8F0',
     'border-radius': '12px',
