@@ -1404,7 +1404,8 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     aplicar();
   });
 
-  container.addEventListener('change', (ev) => {
+  // Botão dispara click, não change: a navegação de período tem de ficar aqui.
+  container.addEventListener('click', (ev) => {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
@@ -1422,31 +1423,7 @@ export function ligarFiltrosLancamentos(container, opcoes) {
       return;
     }
 
-    if (alvo.matches('[data-lanc-mes]')) { irParaMesChave(alvo.value); return; }
-    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
-    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
-
-    if (alvo.matches('[data-lanc-categoria]')) {
-      estado.categoria = alvo.value;
-      estado.subcategoria = '';
-      aplicar();
-      return;
-    }
-
-    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; aplicar(); return; }
-    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; aplicar(); return; }
-    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; aplicar(); return; }
-
-    if (alvo.matches('[data-lanc-banco]')) {
-      estado.banco = alvo.value;
-      aplicar();
-      if (aoBanco) aoBanco(alvo.value || null);
-    }
-  });
-
-  container.addEventListener('click', (ev) => {
-    const alvo = ev.target instanceof Element ? ev.target : null;
-    if (!alvo || !alvo.closest('[data-lanc-limpar]')) return;
+    if (!alvo.closest('[data-lanc-limpar]')) return;
 
     ev.preventDefault();
     estado.busca = '';
@@ -1469,6 +1446,32 @@ export function ligarFiltrosLancamentos(container, opcoes) {
 
     aplicar();
     if (aoBanco) aoBanco(null);
+  });
+
+  container.addEventListener('change', (ev) => {
+    const alvo = ev.target instanceof Element ? ev.target : null;
+    if (!alvo) return;
+
+    if (alvo.matches('[data-lanc-mes]')) { irParaMesChave(alvo.value); return; }
+    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
+
+    if (alvo.matches('[data-lanc-categoria]')) {
+      estado.categoria = alvo.value;
+      estado.subcategoria = '';
+      aplicar();
+      return;
+    }
+
+    if (alvo.matches('[data-lanc-subcategoria]')) { estado.subcategoria = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-responsavel]')) { estado.responsavel = alvo.value; aplicar(); return; }
+    if (alvo.matches('[data-lanc-ordem]')) { estado.ordem = alvo.value; aplicar(); return; }
+
+    if (alvo.matches('[data-lanc-banco]')) {
+      estado.banco = alvo.value;
+      aplicar();
+      if (aoBanco) aoBanco(alvo.value || null);
+    }
   });
 
   sincronizarPeriodoUI();
