@@ -1507,6 +1507,7 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     if (!alvo) return;
 
     if (alvo.matches('[data-lanc-mes]')) { irParaMesChave(alvo.value); return; }
+    if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
     if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
 
     if (alvo.matches('[data-lanc-categoria]')) {
