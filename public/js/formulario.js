@@ -501,6 +501,23 @@ function montarRateio() {
 }
 
 /* ==== opções avançadas ==== */
+
+const HTML_AVANCADO =
+  '<section id="ft-avancado" class="avancado">' +
+    '<button type="button" class="avancado__toggle" data-avancado-toggle aria-expanded="false" aria-controls="ft-avancado-corpo">' +
+      '<span class="avancado__seta" aria-hidden="true">▶</span>' +
+      '<span>Opções avançadas</span>' +
+    '</button>' +
+    '<div class="avancado__corpo" id="ft-avancado-corpo" hidden>' +
+      '<div class="avancado__campo">' +
+        '<label class="avancado__rotulo" for="fatura_ref">Fatura de referência</label>' +
+        '<input type="month" id="fatura_ref" name="fatura_ref" autocomplete="off">' +
+        '<p class="avancado__ajuda">Mês da fatura em que este lançamento deve entrar. Vazio usa o ciclo do cartão.</p>' +
+        '<p class="avancado__automatico" id="ft-fatura-auto"></p>' +
+      '</div>' +
+    '</div>' +
+  '</section>';
+
 function cartaoSelecionado() {
   const id = cartaoDaForma(valorDe('forma_pagamento'));
   if (!id) return null;
@@ -549,21 +566,26 @@ function sincronizarAvancado() {
     : 'Cartão sem dia de fechamento definido.';
 }
 
-const HTML_AVANCADO =
-  '<section id="ft-avancado" class="avancado">' +
-    '<button type="button" class="avancado__toggle" data-avancado-toggle aria-expanded="false" aria-controls="ft-avancado-corpo">' +
-      '<span class="avancado__seta" aria-hidden="true">▶</span>' +
-      '<span>Opções avançadas</span>' +
-    '</button>' +
-    '<div class="avancado__corpo" id="ft-avancado-corpo" hidden>' +
-      '<div class="avancado__campo">' +
-        '<label class="avancado__rotulo" for="fatura_ref">Fatura de referência</label>' +
-        '<input type="month" id="fatura_ref" name="fatura_ref" autocomplete="off">' +
-        '<p class="avancado__ajuda">Mês da fatura em que este lançamento deve entrar. Vazio usa o ciclo do cartão.</p>' +
-        '<p class="avancado__automatico" id="ft-fatura-auto"></p>' +
-      '</div>' +
-    '</div>' +
-  '</section>';
+// Trava as propriedades críticas inline com !important: inline vence qualquer
+// folha de estilo do autor, então a ordem de carregamento de web.css/mobile.css
+// deixa de poder zerar a altura do bloco depois do primeiro frame.
+function fixarCaixa(no, props) {
+  if (!no) return;
+  Object.keys(props).forEach((k) => no.style.setProperty(k, props[k], 'important'));
+}
+
+function abrirAvancado(aberto) {
+  const corpo = el('ft-avancado-corpo');
+  const botao = document.querySelector('[data-avancado-toggle]');
+  const seta = document.querySelector('#ft-avancado .avancado__seta');
+
+  if (corpo) {
+    corpo.hidden = !aberto;
+    corpo.style.setProperty('display', aberto ? 'block' : 'none', 'important');
+  }
+  if (botao) botao.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+  if (seta) seta.style.setProperty('transform', aberto ? 'rotate(90deg)' : 'none', 'important');
+}
 
 function montarAvancado() {
   let secao = el('ft-avancado');
@@ -577,26 +599,71 @@ function montarAvancado() {
     rateio.parentNode.insertBefore(secao, rateio);
   }
 
-  if (secao.dataset.ligado === '1') {
-    sincronizarAvancado();
-    return;
-  }
+  fixarCaixa(secao, {
+    display: 'block',
+    height: 'auto',
+    'min-height': '0',
+    overflow: 'hidden',
+    border: '1px solid #E2E8F0',
+    'border-radius': '12px',
+    background: '#F8FAFC',
+    padding: '0',
+    margin: '0',
+    'box-sizing': 'border-box'
+  });
 
   const botao = secao.querySelector('[data-avancado-toggle]');
-  const corpo = secao.querySelector('#ft-avancado-corpo');
 
-  if (botao && corpo) {
-    botao.addEventListener('click', () => {
-      const aberto = botao.getAttribute('aria-expanded') === 'true';
-      botao.setAttribute('aria-expanded', aberto ? 'false' : 'true');
-      corpo.hidden = aberto;
-    });
+  fixarCaixa(botao, {
+    display: 'flex',
+    'align-items': 'center',
+    gap: '8px',
+    width: '100%',
+    height: 'auto',
+    'min-height': '40px',
+    padding: '11px 12px',
+    border: '0',
+    background: 'transparent',
+    'font-family': 'inherit',
+    'font-size': '11px',
+    'font-weight': '700',
+    'line-height': '1.2',
+    'letter-spacing': '.04em',
+    'text-align': 'left',
+    'text-transform': 'uppercase',
+    color: '#475569',
+    visibility: 'visible',
+    opacity: '1',
+    position: 'static',
+    'box-sizing': 'border-box'
+  });
+
+  fixarCaixa(secao.querySelector('.avancado__seta'), {
+    display: 'inline-block',
+    flex: '0 0 auto',
+    width: '10px',
+    'font-size': '9px',
+    'line-height': '1'
+  });
+
+  fixarCaixa(secao.querySelector('#ft-avancado-corpo'), {
+    display: 'none',
+    padding: '12px',
+    'box-sizing': 'border-box'
+  });
+
+  if (secao.dataset.ligado !== '1') {
+    if (botao) {
+      botao.addEventListener('click', () => {
+        abrirAvancado(botao.getAttribute('aria-expanded') !== 'true');
+      });
+    }
+    const entrada = secao.querySelector('#fatura_ref');
+    if (entrada) entrada.addEventListener('input', sincronizarAvancado);
+    secao.dataset.ligado = '1';
   }
 
-  const entrada = secao.querySelector('#fatura_ref');
-  if (entrada) entrada.addEventListener('input', sincronizarAvancado);
-
-  secao.dataset.ligado = '1';
+  abrirAvancado(botao && botao.getAttribute('aria-expanded') === 'true');
   sincronizarAvancado();
 }
 
