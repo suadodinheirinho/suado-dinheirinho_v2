@@ -3356,14 +3356,15 @@ span#user-avatar{
 }
 
 /* ==== opções avançadas do formulário de lançamento ==== */
-.avancado{
+#ft-avancado{
+  display:block;
   border:1px solid #E2E8F0;
   border-radius:12px;
   background:#F8FAFC;
   overflow:hidden;
 }
 
-.avancado__toggle{
+#ft-avancado .avancado__toggle{
   appearance:none;
   -webkit-appearance:none;
   display:flex;
@@ -3386,15 +3387,15 @@ span#user-avatar{
   transition:background .15s ease,color .15s ease;
 }
 
-.avancado__toggle:hover{background:#EEF2F7;color:#0F172A}
+#ft-avancado .avancado__toggle:hover{background:#EEF2F7;color:#0F172A}
 
-.avancado__toggle[aria-expanded="true"]{
+#ft-avancado .avancado__toggle[aria-expanded="true"]{
   background:#EEF2F7;
   color:#0F172A;
   border-bottom:1px solid #E2E8F0;
 }
 
-.avancado__seta{
+#ft-avancado .avancado__seta{
   flex:0 0 auto;
   display:inline-flex;
   align-items:center;
@@ -3406,18 +3407,18 @@ span#user-avatar{
   transition:transform .15s ease;
 }
 
-.avancado__toggle[aria-expanded="true"] .avancado__seta{transform:rotate(90deg)}
+#ft-avancado .avancado__toggle[aria-expanded="true"] .avancado__seta{transform:rotate(90deg)}
 
-.avancado__corpo{padding:12px}
+#ft-avancado .avancado__corpo{padding:12px}
 
-.avancado__campo{
+#ft-avancado .avancado__campo{
   display:flex;
   flex-direction:column;
   gap:6px;
   min-width:0;
 }
 
-.avancado__rotulo{
+#ft-avancado .avancado__rotulo{
   font-size:11px;
   font-weight:600;
   letter-spacing:.04em;
@@ -3425,7 +3426,7 @@ span#user-avatar{
   color:#64748B;
 }
 
-.avancado__campo input{
+#ft-avancado .avancado__campo input{
   width:100%;
   height:42px;
   padding:0 12px;
@@ -3438,44 +3439,32 @@ span#user-avatar{
   box-sizing:border-box;
 }
 
-.avancado__campo input:focus{
+#ft-avancado .avancado__campo input:focus{
   outline:2px solid #BFDBFE;
   border-color:#60A5FA;
 }
 
-.avancado__campo input:disabled{
+#ft-avancado .avancado__campo input:disabled{
   background:#F1F5F9;
   color:#94A3B8;
   cursor:not-allowed;
 }
 
-.avancado__ajuda{
+#ft-avancado .avancado__ajuda{
   margin:0;
   font-size:11px;
   line-height:1.45;
   color:#94A3B8;
 }
 
-.avancado__automatico{
+#ft-avancado .avancado__automatico{
   margin:0;
   font-size:11px;
   font-weight:600;
   color:#475569;
 }
 
-.avancado__automatico:empty{display:none}
-
-/* rodapé do formulário sem estourar a largura da área de rolagem */
-.dia-modal__painel--form .form__rodape{
-  position:sticky;
-  bottom:0;
-  z-index:2;
-  margin:0;
-  padding:12px 0 4px;
-  background:#fff;
-  border-top:1px solid #EEF2F8;
-  box-shadow:0 -12px 20px -16px rgba(15,23,42,.5);
-}
+#ft-avancado .avancado__automatico:empty{display:none}
 
 .form-transacao::-webkit-scrollbar{width:8px}
 .form-transacao::-webkit-scrollbar-track{background:transparent}
