@@ -1181,41 +1181,56 @@ function linhaHtml(t) {
 
 /* ==== faturas de cartão ==== */
 
-// Vencimento real da fatura: aceita o valor da RPC só quando ele não é apenas
-// o fim do ciclo; caso contrário aplica o dia de vencimento do cartão no mês
-// seguinte ao fechamento.
+// Vencimento real da fatura. Quando o dia de vencimento do cartão é conhecido
+// (configuração ou inferido dos próprios ciclos), ele manda: o vencimento é
+// o dia do cartão aplicado depois do fechamento. O valor da RPC só vale
+// quando não há dia conhecido — era ele que trazia o mês errado quando o SQL
+// antigo devolvia o vencimento de outra fatura para o ciclo aberto.
 function vencimentoDe(ciclo, cartao) {
   const bruto = String((ciclo && ciclo.vencimento) || '').slice(0, 10);
   const fim = String((ciclo && ciclo.fim) || '').slice(0, 10);
   const dia = cartao ? num(cartao.diaVencimento) : 0;
 
-  // O vencimento só é aceito quando cai depois do fechamento. Valor igual ou
-  // anterior ao fim do ciclo é o vencimento de outra fatura.
-  if (bruto && fim && bruto > fim) return bruto;
-  if (!dia || !fim) return bruto || fim;
+  if (!fim) return bruto || fim;
 
-  const p = fim.split('-');
-  if (p.length < 3) return bruto || fim;
+  if (dia > 0) {
+    const p = fim.split('-');
+    const ano = Number(p[0]);
+    const mes = Number(p[1]);
+    const diaFim = Number(p[2]);
 
-  const ano = Number(p[0]);
-  const mes = Number(p[1]);
-  const diaFim = Number(p[2]);
-  if (!Number.isFinite(ano) || !Number.isFinite(mes) || !Number.isFinite(diaFim)) {
-    return bruto || fim;
+    if (Number.isFinite(ano) && Number.isFinite(mes) && Number.isFinite(diaFim)) {
+      // Vence no mesmo mês quando o dia do vencimento é maior que o do
+      // fechamento; caso contrário, no mês seguinte.
+      let alvoAno = ano;
+      let alvoMes = mes - 1;
+      if (dia <= diaFim) {
+        alvoMes += 1;
+        if (alvoMes > 11) { alvoMes = 0; alvoAno += 1; }
+      }
+
+      const ultimo = new Date(alvoAno, alvoMes + 1, 0).getDate();
+      const d = Math.min(Math.max(Math.trunc(dia), 1), ultimo);
+      return iso(new Date(alvoAno, alvoMes, d));
+    }
   }
 
-  // Vence no mesmo mês quando o dia do vencimento é maior que o do fechamento;
-  // caso contrário, no mês seguinte.
-  let alvoAno = ano;
-  let alvoMes = mes - 1;
-  if (dia <= diaFim) {
-    alvoMes += 1;
-    if (alvoMes > 11) { alvoMes = 0; alvoAno += 1; }
-  }
+  if (bruto && bruto > fim) return bruto;
+  return bruto || fim;
+}
 
-  const ultimo = new Date(alvoAno, alvoMes + 1, 0).getDate();
-  const d = Math.min(Math.max(Math.trunc(dia), 1), ultimo);
-  return iso(new Date(alvoAno, alvoMes, d));
+// Descobre o dia de vencimento quando a listagem de cartões não traz
+// dia_vencimento: procura nos próprios ciclos do cartão um vencimento válido
+// (depois do fechamento) e usa o dia dele. O ciclo fechado anterior costuma
+// ter o vencimento certo, e é ele que informa o dia (15 no caso do PICPAY).
+function inferirDiaVencimento(pares) {
+  for (let i = 0; i < pares.length; i += 1) {
+    const f = (pares[i] && pares[i].f) || {};
+    const bruto = String(pegar(f, ['vencimento'], '') || '').slice(0, 10);
+    const fim = String(pegar(f, ['fim'], '') || '').slice(0, 10);
+    if (bruto && fim && bruto > fim) return Number(bruto.slice(8, 10));
+  }
+  return 0;
 }
 
 // O rótulo segue o mês do vencimento: compras de novembro com vencimento em
@@ -1244,7 +1259,7 @@ async function carregarFaturas() {
         cor: String(pegar(c, ['cor'], '') || ''),
         icone: String(pegar(c, ['icone'], '') || ''),
         logo: caminhoLogo(pegar(c, ['logo', 'logo_url'], '') || ''),
-        diaVencimento: num(pegar(c, ['dia_vencimento'], 0))
+        diaVencimento: num(pegar(c, ['dia_vencimento', 'diaVencimento', 'dia_venc', 'vencimento_dia'], 0))
       }))
       .filter((c) => c.id);
   } catch (e) {
@@ -1265,6 +1280,12 @@ async function carregarFaturas() {
   const saida = [];
 
   porCartao.forEach((pares) => {
+    if (!pares.length) return;
+
+    // O dia de vencimento vem da configuração do cartão; sem configuração,
+    // é inferido dos próprios ciclos. É ele que define o mês do rótulo.
+    const dia = num(pares[0].c.diaVencimento) || inferirDiaVencimento(pares);
+
     pares.forEach(({ c, f }) => {
       const inicio = String(pegar(f, ['inicio'], '') || '').slice(0, 10);
       const fim = String(pegar(f, ['fim'], '') || '').slice(0, 10);
@@ -1276,7 +1297,7 @@ async function carregarFaturas() {
       if (!inicio || !fim) return;
       if (!(total > 0) && !(quantidade > 0)) return;
 
-      const venc = vencimentoDe({ inicio, fim, vencimento: bruto }, c);
+      const venc = vencimentoDe({ inicio, fim, vencimento: bruto }, { diaVencimento: dia });
       if (!venc) return;
 
       const rotulo = rotuloFatura(venc);
