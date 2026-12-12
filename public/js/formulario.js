@@ -549,15 +549,8 @@ function sincronizarAvancado() {
     : 'Cartão sem dia de fechamento definido.';
 }
 
-function montarAvancado() {
-  if (el('ft-avancado')) return;
-  const rateio = el('ft-rateio');
-  if (!rateio || !rateio.parentNode) return;
-
-  const secao = document.createElement('section');
-  secao.id = 'ft-avancado';
-  secao.className = 'avancado';
-  secao.innerHTML =
+const HTML_AVANCADO =
+  '<section id="ft-avancado" class="avancado">' +
     '<button type="button" class="avancado__toggle" data-avancado-toggle aria-expanded="false" aria-controls="ft-avancado-corpo">' +
       '<span class="avancado__seta" aria-hidden="true">▶</span>' +
       '<span>Opções avançadas</span>' +
@@ -569,12 +562,29 @@ function montarAvancado() {
         '<p class="avancado__ajuda">Mês da fatura em que este lançamento deve entrar. Vazio usa o ciclo do cartão.</p>' +
         '<p class="avancado__automatico" id="ft-fatura-auto"></p>' +
       '</div>' +
-    '</div>';
+    '</div>' +
+  '</section>';
 
-  rateio.parentNode.insertBefore(secao, rateio);
+function montarAvancado() {
+  let secao = el('ft-avancado');
+
+  if (!secao) {
+    const rateio = el('ft-rateio');
+    if (!rateio || !rateio.parentNode) return;
+    const molde = document.createElement('div');
+    molde.innerHTML = HTML_AVANCADO;
+    secao = molde.firstElementChild;
+    rateio.parentNode.insertBefore(secao, rateio);
+  }
+
+  if (secao.dataset.ligado === '1') {
+    sincronizarAvancado();
+    return;
+  }
 
   const botao = secao.querySelector('[data-avancado-toggle]');
   const corpo = secao.querySelector('#ft-avancado-corpo');
+
   if (botao && corpo) {
     botao.addEventListener('click', () => {
       const aberto = botao.getAttribute('aria-expanded') === 'true';
@@ -586,6 +596,7 @@ function montarAvancado() {
   const entrada = secao.querySelector('#fatura_ref');
   if (entrada) entrada.addEventListener('input', sincronizarAvancado);
 
+  secao.dataset.ligado = '1';
   sincronizarAvancado();
 }
 
@@ -691,6 +702,8 @@ function montar() {
             </div>
             <p class="parcelamento__resumo" id="ft-parcelamento-resumo"></p>
           </div>
+
+          ${HTML_AVANCADO}
 
           <div class="rateio" id="ft-rateio"></div>
 
