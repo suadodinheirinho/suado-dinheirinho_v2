@@ -3472,3 +3472,79 @@ span#user-avatar{
   background:#DBE3EE;
   border-radius:999px;
 }
+
+/* ==== navegação de período dos lançamentos ==== */
+.filtros-barra .periodo {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.filtros-barra .periodo__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+}
+
+.filtros-barra .periodo__campo .campo__rotulo {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.filtros-barra .periodo__campo input[type="month"] {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #FFFFFF;
+  font: inherit;
+  font-size: 13px;
+  color: #0F172A;
+  box-sizing: border-box;
+}
+
+.filtros-barra .periodo__seta,
+.filtros-barra .periodo__hoje {
+  height: 38px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: #475569;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.filtros-barra .periodo__seta {
+  width: 38px;
+  padding: 0;
+}
+
+.filtros-barra .periodo__seta svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.filtros-barra .periodo__hoje {
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.filtros-barra .periodo__seta:hover,
+.filtros-barra .periodo__hoje:hover {
+  background: #F1F5F9;
+}

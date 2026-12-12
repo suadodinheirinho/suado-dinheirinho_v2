@@ -181,6 +181,7 @@ const MAX_LOTES = 60;
 
 const estado = {
   ctx: null,
+  periodo: null,
   itens: [],
   faturas: [],
   linhas: [],
@@ -211,6 +212,69 @@ const estado = {
   itemOcupado: null,
   ocupado: null
 };
+
+/* ==== período ==== */
+
+function chaveMes(chave) {
+  const p = String(chave || '').slice(0, 10).split('-');
+  if (p.length < 2 || !p[0] || !p[1]) return '';
+  return p[0] + '-' + p[1];
+}
+
+function limitesDoMes(ano, mes) {
+  const a = Number(ano);
+  const m = Number(mes);
+  if (!Number.isFinite(a) || !Number.isFinite(m) || m < 1 || m > 12) return null;
+  const ultimo = new Date(a, m, 0).getDate();
+  const mm = String(m).padStart(2, '0');
+  return {
+    inicio: a + '-' + mm + '-01',
+    fim: a + '-' + mm + '-' + String(ultimo).padStart(2, '0')
+  };
+}
+
+function periodoVigente() {
+  if (estado.periodo && estado.periodo.inicio && estado.periodo.fim) return estado.periodo;
+  if (estado.ctx && estado.ctx.inicio && estado.ctx.fim) {
+    return {
+      inicio: String(estado.ctx.inicio).slice(0, 10),
+      fim: String(estado.ctx.fim).slice(0, 10)
+    };
+  }
+  return null;
+}
+
+function sincronizarPeriodoUI() {
+  const campoMes = document.querySelector('[data-lanc-mes]');
+  if (!campoMes) return;
+  const p = periodoVigente();
+  campoMes.value = p ? chaveMes(p.inicio) : '';
+}
+
+function irParaPeriodo(inicio, fim) {
+  const ini = String(inicio || '').slice(0, 10);
+  const f = String(fim || '').slice(0, 10);
+  if (!ini || !f) return;
+
+  estado.periodo = { inicio: ini, fim: f };
+
+  const base = estado.ctx && typeof estado.ctx === 'object' ? estado.ctx : {};
+  renderTransferencias({ ...base, inicio: ini, fim: f });
+}
+
+function irParaMes(deslocamento) {
+  const p = periodoVigente();
+  const base = p ? parseISO(p.inicio) : new Date();
+  const d = new Date(base.getFullYear(), base.getMonth() + deslocamento, 1);
+  const lim = limitesDoMes(d.getFullYear(), d.getMonth() + 1);
+  if (lim) irParaPeriodo(lim.inicio, lim.fim);
+}
+
+function irParaMesChave(chave) {
+  const p = String(chave || '').split('-');
+  const lim = limitesDoMes(p[0], p[1]);
+  if (lim) irParaPeriodo(lim.inicio, lim.fim);
+}
 
 /* ==== ouvintes de filtro ==== */
 
@@ -1270,6 +1334,19 @@ export function filtrosLancamentosHtml() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" data-lanc-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
       </label>
+      <div class="periodo" data-lanc-periodo>
+        <button class="periodo__seta" type="button" data-periodo="prev" aria-label="Mês anterior">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <label class="periodo__campo">
+          <span class="campo__rotulo">Período</span>
+          <input type="month" data-lanc-mes value="${esc(chaveMes((estado.periodo || estado.ctx || {}).inicio))}">
+        </label>
+        <button class="periodo__seta" type="button" data-periodo="next" aria-label="Mês seguinte">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        <button class="periodo__hoje" type="button" data-periodo="hoje">Hoje</button>
+      </div>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Tipo</span>
         <select data-lanc-tipo>${opcoesFixas(TIPOS, estado.tipo)}</select>
@@ -1331,6 +1408,21 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
+    const nav = alvo.closest('[data-periodo]');
+    if (nav) {
+      ev.preventDefault();
+      const acao = nav.dataset.periodo;
+      if (acao === 'prev') irParaMes(-1);
+      else if (acao === 'next') irParaMes(1);
+      else if (acao === 'hoje') {
+        const agora = new Date();
+        const lim = limitesDoMes(agora.getFullYear(), agora.getMonth() + 1);
+        if (lim) irParaPeriodo(lim.inicio, lim.fim);
+      }
+      return;
+    }
+
+    if (alvo.matches('[data-lanc-mes]')) { irParaMesChave(alvo.value); return; }
     if (alvo.matches('[data-lanc-tipo]')) { estado.tipo = alvo.value; aplicar(); return; }
     if (alvo.matches('[data-lanc-status]')) { estado.status = alvo.value; aplicar(); return; }
 
@@ -1378,6 +1470,8 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     aplicar();
     if (aoBanco) aoBanco(null);
   });
+
+  sincronizarPeriodoUI();
 }
 
 function shellHtml() {
@@ -4151,6 +4245,9 @@ export async function renderTransferencias(ctx) {
   if (!slot) return;
 
   estado.ctx = ctx;
+  estado.periodo = ctx && ctx.inicio && ctx.fim
+    ? { inicio: String(ctx.inicio).slice(0, 10), fim: String(ctx.fim).slice(0, 10) }
+    : null;
   estado.banco = ctx && ctx.bancoId ? String(ctx.bancoId) : '';
   estado.pagina = 1;
   estado.carregando = true;
@@ -4227,6 +4324,7 @@ export async function renderTransferencias(ctx) {
 
   estado.carregando = false;
   pintarTabela();
+  sincronizarPeriodoUI();
 }
 
 /* ==== edição ==== */
