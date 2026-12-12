@@ -244,11 +244,21 @@ function periodoVigente() {
   return null;
 }
 
+function rotuloMesAno(chave) {
+  const p = String(chave || '').slice(0, 10).split('-');
+  const nome = MESES[Number(p[1]) - 1];
+  if (!nome || !p[0]) return '—';
+  return capitalizar(nome) + ' de ' + p[0];
+}
+
 function sincronizarPeriodoUI() {
-  const campoMes = document.querySelector('[data-lanc-mes]');
-  if (!campoMes) return;
   const p = periodoVigente();
-  campoMes.value = p ? chaveMes(p.inicio) : '';
+
+  const rotulo = document.querySelector('[data-lanc-periodo-rotulo]');
+  if (rotulo) rotulo.textContent = p ? rotuloMesAno(p.inicio) : '—';
+
+  const faixa = document.querySelector('[data-lanc-periodo-faixa]');
+  if (faixa) faixa.textContent = p ? brDataCurta(p.inicio) + ' – ' + brDataCurta(p.fim) : '';
 }
 
 function irParaPeriodo(inicio, fim) {
@@ -1334,19 +1344,6 @@ export function filtrosLancamentosHtml() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" data-lanc-busca placeholder="Buscar por descrição, banco ou valor" value="${esc(estado.busca)}" autocomplete="off">
       </label>
-      <div class="periodo" data-lanc-periodo>
-        <button class="periodo__seta" type="button" data-periodo="prev" aria-label="Mês anterior">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
-        </button>
-        <label class="periodo__campo">
-          <span class="campo__rotulo">Período</span>
-          <input type="month" data-lanc-mes value="${esc(chaveMes((estado.periodo || estado.ctx || {}).inicio))}">
-        </label>
-        <button class="periodo__seta" type="button" data-periodo="next" aria-label="Mês seguinte">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <button class="periodo__hoje" type="button" data-periodo="hoje">Hoje</button>
-      </div>
       <label class="campo campo--inline">
         <span class="campo__rotulo">Tipo</span>
         <select data-lanc-tipo>${opcoesFixas(TIPOS, estado.tipo)}</select>
@@ -1409,20 +1406,6 @@ export function ligarFiltrosLancamentos(container, opcoes) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
-    const nav = alvo.closest('[data-periodo]');
-    if (nav) {
-      ev.preventDefault();
-      const acao = nav.dataset.periodo;
-      if (acao === 'prev') irParaMes(-1);
-      else if (acao === 'next') irParaMes(1);
-      else if (acao === 'hoje') {
-        const agora = new Date();
-        const lim = limitesDoMes(agora.getFullYear(), agora.getMonth() + 1);
-        if (lim) irParaPeriodo(lim.inicio, lim.fim);
-      }
-      return;
-    }
-
     if (!alvo.closest('[data-lanc-limpar]')) return;
 
     ev.preventDefault();
@@ -1484,9 +1467,24 @@ function shellHtml() {
         <p class="eyebrow">Lançamentos</p>
         <h2 class="lanc-titulo">Transações, transferências e faturas</h2>
       </div>
-      <div class="transf-topo__pills">
-        <span class="pill pill--neutro" id="lanc-contagem">—</span>
-        <span class="pill pill--ok" id="lanc-total">—</span>
+      <div class="lanc-topo__dir">
+        <div class="lanc-periodo" data-lanc-periodo>
+          <button class="lanc-periodo__seta" type="button" data-periodo="prev" aria-label="Mês anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <div class="lanc-periodo__centro">
+            <span class="lanc-periodo__mes" data-lanc-periodo-rotulo>—</span>
+            <span class="lanc-periodo__faixa" data-lanc-periodo-faixa></span>
+          </div>
+          <button class="lanc-periodo__seta" type="button" data-periodo="next" aria-label="Mês seguinte">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <button class="lanc-periodo__hoje" type="button" data-periodo="hoje">Hoje</button>
+        </div>
+        <div class="transf-topo__pills">
+          <span class="pill pill--neutro" id="lanc-contagem">—</span>
+          <span class="pill pill--ok" id="lanc-total">—</span>
+        </div>
       </div>
     </div>
     <div class="lanc-bloco">
@@ -4158,6 +4156,20 @@ function ligarTabela(slot) {
     const alvo = ev.target instanceof Element ? ev.target : null;
     if (!alvo) return;
 
+    const nav = alvo.closest('[data-periodo]');
+    if (nav) {
+      ev.preventDefault();
+      const acao = nav.dataset.periodo;
+      if (acao === 'prev') irParaMes(-1);
+      else if (acao === 'next') irParaMes(1);
+      else if (acao === 'hoje') {
+        const agora = new Date();
+        const lim = limitesDoMes(agora.getFullYear(), agora.getMonth() + 1);
+        if (lim) irParaPeriodo(lim.inicio, lim.fim);
+      }
+      return;
+    }
+
     const pag = alvo.closest('[data-pag]');
     if (pag) {
       ev.preventDefault();
@@ -4264,6 +4276,7 @@ export async function renderTransferencias(ctx) {
 
   slot.innerHTML = shellHtml();
   ligarTabela(slot);
+  sincronizarPeriodoUI();
 
   definirBancoFiltro(estado.banco);
   pintarTabela();
