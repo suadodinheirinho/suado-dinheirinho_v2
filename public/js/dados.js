@@ -84,11 +84,12 @@ export const cartaoExcluir = (id) => chamar('app_cartao_excluir', { p_id: Number
 export const cartaoFaturas = (id, meses = 6) =>
   chamar('app_cartao_faturas', { p_cartao_id: Number(id), p_meses: Number(meses) || 6 });
 
-export const cartaoFaturaLancamentos = (id, inicio, fim) =>
+export const cartaoFaturaLancamentos = (id, inicio, fim, faturaRef = '') =>
   chamar('app_cartao_fatura_lancamentos', {
     p_cartao_id: Number(id),
     p_inicio: inicio,
-    p_fim: fim
+    p_fim: fim,
+    ...(faturaRef ? { p_fatura_ref: String(faturaRef).slice(0, 7) } : {})
   });
 
 export const cartaoFaturaPagar = (id, inicio, fim) =>

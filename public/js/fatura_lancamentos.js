@@ -73,6 +73,7 @@ const estado = {
   cartaoNome: '',
   inicio: null,
   fim: null,
+  ref: null,
   itens: [],
   carregando: false,
   erro: null,
@@ -106,6 +107,7 @@ function normalizarLista(dado) {
       parcelas: num(t.parcelas_total || t.parcelas || 1) || 1,
       status: String(t.status || ''),
       statusParte: String(t.status_parte || ''),
+      faturaRef: String(t.fatura_ref || '').slice(0, 7),
       divisoes: []
     };
   }).filter((t) => t.id);
@@ -385,11 +387,22 @@ function rpcAusente(msg) {
 }
 
 async function buscar() {
-  const { data, error } = await sb.rpc('app_fatura_lancamentos', {
+  const base = {
     p_cartao_id: Number(estado.cartaoId),
     p_ciclo_inicio: estado.inicio,
     p_ciclo_fim: estado.fim
-  });
+  };
+
+  if (estado.ref) {
+    const comRef = await sb.rpc('app_fatura_lancamentos', {
+      ...base,
+      p_fatura_ref: estado.ref
+    });
+    if (!comRef.error) return normalizarLista(comRef.data);
+    if (!rpcAusente(comRef.error.message)) throw new Error(comRef.error.message);
+  }
+
+  const { data, error } = await sb.rpc('app_fatura_lancamentos', base);
 
   if (!error) return normalizarLista(data);
 
@@ -433,7 +446,8 @@ function itemParaFormulario(t) {
     descricao: t.descricao,
     categoria: t.categoria,
     status: t.status || 'previsto',
-    parcelas_total: t.parcelas
+    parcelas_total: t.parcelas,
+    fatura_ref: t.faturaRef || ''
   };
 }
 
@@ -582,7 +596,7 @@ function ligarEventos() {
 
 /* ==== entrada ==== */
 
-export async function abrirLancamentosFatura({ cartaoId, cartaoNome, inicio, fim, aoAtualizar, aoVoltar }) {
+export async function abrirLancamentosFatura({ cartaoId, cartaoNome, inicio, fim, ref = null, aoAtualizar, aoVoltar }) {
   const modal = document.getElementById('cartao-modal');
   if (!modal) return;
 
@@ -590,6 +604,7 @@ export async function abrirLancamentosFatura({ cartaoId, cartaoNome, inicio, fim
   estado.cartaoNome = cartaoNome || '';
   estado.inicio = inicio;
   estado.fim = fim;
+  estado.ref = ref ? String(ref).slice(0, 7) : null;
   estado.aoAtualizar = typeof aoAtualizar === 'function' ? aoAtualizar : null;
   estado.aoVoltar = typeof aoVoltar === 'function' ? aoVoltar : null;
   estado.tela = 'lista';
@@ -600,16 +615,12 @@ export async function abrirLancamentosFatura({ cartaoId, cartaoNome, inicio, fim
   const titulo = modal.querySelector('#cartao-modal-titulo');
   const sub = modal.querySelector('[data-cartao-sub]');
   if (titulo) titulo.textContent = 'Lançamentos da fatura';
-  if (sub) sub.textContent = estado.cartaoNome + ' · ' + brData(inicio) + ' – ' + brData(fim);
+  if (sub) sub.textContent = estado.cartaoNome + ' · ' + brData(inicio) + ' – ' + brData(fim) +
+    (estado.ref ? ' · ref ' + estado.ref : '');
 
   modal.hidden = false;
   document.body.classList.add('sem-rolagem');
 
   ligarEventos();
-  await carregar();
-}
-
-export async function recarregarLancamentos() {
-  if (!estado.cartaoId) return;
   await carregar();
 }

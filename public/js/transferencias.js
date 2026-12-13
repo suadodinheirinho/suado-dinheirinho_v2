@@ -36,6 +36,9 @@
 // { receitas: { icon, categorias: { slug: { icon, subcategorias: [...] } } } }:
 // normalizarArvore() desce em "categorias" de cada grupo, usa o slug como id,
 // humaniza o slug para o rótulo e aproveita o "icon" do próprio arquivo.
+// Fatura de referência (fatura_ref): o ciclo guarda a ref devolvida pela RPC
+// ('YYYY-MM'). Os itens vêm da RPC com p_fatura_ref, e um lançamento com
+// referência explícita de outro mês nunca volta como extra do ciclo antigo.
 import {
   transacoesListar,
   transacaoAlternarStatus,
@@ -578,6 +581,7 @@ function normalizar(dado) {
         cartao_id: String(campo(t, ['cartao_id', 'card_id'], '') || ''),
         cartao_nome: String(campo(t, ['cartao_nome', 'cartao_apelido'], '') || ''),
         forma_pagamento: String(campo(t, ['forma_pagamento', 'forma_pgto', 'payment_method'], '') || ''),
+        fatura_ref: String(campo(t, ['fatura_ref'], '') || '').slice(0, 7),
         banco: bancoLado(t, CHAVES_BANCO),
         destino: bancoLado(t, CHAVES_DESTINO),
         responsaveis: responsaveisLado(t),
@@ -1293,6 +1297,11 @@ async function carregarFaturas() {
       const total = num(pegar(f, ['total'], 0));
       const pago = num(pegar(f, ['pago'], 0));
       const quantidade = num(pegar(f, ['quantidade'], 0));
+      // Referência do ciclo ('YYYY-MM'): a RPC devolve em "ref" (e pode
+      // trazer "fatura_ref"). É ela que liga a fatura aos lançamentos que
+      // apontam para o mês dela via p_fatura_ref.
+      const refFatura = String(pegar(f, ['fatura_ref'], '') ||
+                               pegar(f, ['ref'], '') || '').slice(0, 7);
 
       if (!inicio || !fim) return;
       if (!(total > 0) && !(quantidade > 0)) return;
@@ -1320,6 +1329,7 @@ async function carregarFaturas() {
         fatura: {
           cartaoId: c.id,
           cartaoNome: c.nome,
+          ref: refFatura,
           inicio,
           fim,
           vencimento: venc,
@@ -2119,7 +2129,7 @@ function normalizarArvore(dado) {
 
   Object.keys(dado).forEach((chave) => {
     const v = dado[chave];
-    if (!v || typeof v !== 'object') return;
+    if (!v || typeof v === 'object') return;
 
     // Grupo: { receitas: { icon, categorias: { slug: {...} } } }
     const grupo = pegar(v, ['categorias', 'arvore', 'tree'], null);
@@ -2759,7 +2769,7 @@ function paginacaoHtml(atual, total) {
 
   botoes.push('<button class="pag__seta" type="button" data-pag="prev" aria-label="Página anterior"' +
     (atual <= 1 ? ' disabled' : '') + '>' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>');
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6-6"/></svg></button>');
 
   if (ini > 1) {
     botoes.push('<button class="pag__num" type="button" data-pag="1">1</button>');
@@ -3025,7 +3035,8 @@ function itensFaturaDe(dado) {
       categoria: String(pegar(i, ['categoria', 'categoria_text', 'categoria_nome'], '') || ''),
       valor: num(pegar(i, ['valor', 'valor_total', 'total'], 0)),
       status: String(pegar(i, ['status', 'situacao'], '') || ''),
-      parcelas: Math.max(1, num(pegar(i, ['parcelas_total', 'parcelas'], 1)))
+      parcelas: Math.max(1, num(pegar(i, ['parcelas_total', 'parcelas'], 1))),
+      fatura_ref: String(pegar(i, ['fatura_ref'], '') || '').slice(0, 7)
     }));
 }
 
@@ -3051,7 +3062,10 @@ function ehDoCartao(t, cartaoId, cartaoNome) {
 
 // Busca o ciclo inteiro por conta própria: a lista do período selecionado não
 // serve, porque a fatura de dezembro é fechada com as compras de novembro.
-async function transacoesDoCicloNoCartao(cartaoId, cartaoNome, inicio, fim) {
+// O parâmetro ref ('YYYY-MM') evita reincidência: um lançamento com
+// fatura_ref explícita de OUTRO mês não volta como extra deste ciclo, mesmo
+// com a data dentro da janela. Sem ref conhecida, só entram os sem referência.
+async function transacoesDoCicloNoCartao(cartaoId, cartaoNome, inicio, fim, ref) {
   const ini = String(inicio || '').slice(0, 10);
   const f = String(fim || '').slice(0, 10);
   if (!ini || !f) return [];
@@ -3064,9 +3078,16 @@ async function transacoesDoCicloNoCartao(cartaoId, cartaoNome, inicio, fim) {
     return [];
   }
 
+  const alvo = String(ref || '').slice(0, 7);
+
   return normalizar(brutos)
     .filter((t) => !t.fatura && ehDoCartao(t, cartaoId, cartaoNome))
-    .filter((t) => t.data >= ini && t.data <= f);
+    .filter((t) => t.data >= ini && t.data <= f)
+    .filter((t) => {
+      const propria = String(t.fatura_ref || '').slice(0, 7);
+      if (!propria) return true;
+      return alvo ? propria === alvo : false;
+    });
 }
 
 function itensDeTransacoesCartao(listaTransf) {
@@ -3078,7 +3099,8 @@ function itensDeTransacoesCartao(listaTransf) {
       categoria: t.categoria || '',
       valor: num(t.valorTotal) || num(t.valor),
       status: t.status || '',
-      parcelas: 1
+      parcelas: 1,
+      fatura_ref: t.fatura_ref || ''
     }))
     .filter((i) => i.id);
 }
@@ -3430,7 +3452,8 @@ function itemFaturaParaFormulario(i) {
     descricao: i.descricao,
     categoria: i.categoria,
     status: i.status || 'previsto',
-    parcelas_total: i.parcelas || 1
+    parcelas_total: i.parcelas || 1,
+    fatura_ref: i.fatura_ref || ''
   };
 }
 
@@ -3438,14 +3461,15 @@ async function recarregarFatura(t) {
   if (!t || !t.fatura) return;
 
   const doCiclo = await transacoesDoCicloNoCartao(
-    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim);
+    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim, t.fatura.ref || '');
 
   estado.cartaoItens = mesclarTransacoes(estado.cartaoItens, doCiclo);
 
   const extras = itensDeTransacoesCartao(doCiclo);
 
   try {
-    const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+    const dado = await cartaoFaturaLancamentos(
+      t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, t.fatura.ref || '');
     t.fatura.itens = mesclarItensFatura(itensFaturaDe(dado), extras);
   } catch (e) {
     t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);
@@ -3462,10 +3486,14 @@ async function atualizarFaturaAposEdicao(t) {
   try {
     await carregarFaturas();
     const nova = estado.faturas.find((f) => f.id === t.id);
+
     if (nova && nova.fatura) {
       t.fatura.total = nova.fatura.total;
       t.fatura.pago = nova.fatura.pago;
       t.fatura.quantidade = nova.fatura.quantidade;
+      // A referência vem da fatura recarregada: nunca de variável externa,
+      // que aqui chegava a disparar ReferenceError e travar a atualização.
+      t.fatura.ref = nova.fatura.ref || t.fatura.ref || '';
       t.status = nova.status;
       t.data = nova.data;
     }
@@ -3794,7 +3822,7 @@ async function abrirDetalheDe(t, voltarPara, modoItem) {
   if (!t.fatura) return;
 
   const doCiclo = await transacoesDoCicloNoCartao(
-    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim);
+    t.fatura.cartaoId, t.fatura.cartaoNome, t.fatura.inicio, t.fatura.fim, t.fatura.ref || '');
 
   estado.cartaoItens = mesclarTransacoes(estado.cartaoItens, doCiclo);
 
@@ -3802,7 +3830,8 @@ async function abrirDetalheDe(t, voltarPara, modoItem) {
 
   if (!t.fatura.itens.length && (t.fatura.quantidade > 0 || extras.length)) {
     try {
-      const dado = await cartaoFaturaLancamentos(t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim);
+      const dado = await cartaoFaturaLancamentos(
+        t.fatura.cartaoId, t.fatura.inicio, t.fatura.fim, t.fatura.ref || '');
       t.fatura.itens = mesclarItensFatura(itensFaturaDe(dado), extras);
     } catch (e) {
       t.fatura.itens = mesclarItensFatura(t.fatura.itens, extras);

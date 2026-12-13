@@ -111,6 +111,7 @@ function normalizarCartao(c) {
 function normalizarFatura(f) {
   return {
     ref: String(pegar(f, ['ref'], '') || '').slice(0, 10),
+    faturaRef: String(pegar(f, ['fatura_ref'], '') || '').slice(0, 7),
     inicio: String(pegar(f, ['inicio'], '') || '').slice(0, 10),
     fim: String(pegar(f, ['fim'], '') || '').slice(0, 10),
     vencimento: String(pegar(f, ['vencimento'], '') || '').slice(0, 10),
@@ -597,7 +598,7 @@ function faturasHtml(faturas, cartao) {
           <div><dt>Lançamentos</dt><dd>${f.quantidade}</dd></div>
         </dl>
         <div class="fatura-item__acoes">
-          <button type="button" class="btn btn--pequeno" data-cartao-acao="lancamentos" data-id="${esc(cartao.id)}" data-inicio="${esc(f.inicio)}" data-fim="${esc(f.fim)}">Ver lançamentos</button>
+          <button type="button" class="btn btn--pequeno" data-cartao-acao="lancamentos" data-id="${esc(cartao.id)}" data-inicio="${esc(f.inicio)}" data-fim="${esc(f.fim)}" data-ref="${esc(f.faturaRef)}">Ver lançamentos</button>
           ${podePagar ? `<button type="button" class="btn btn--pequeno btn--branco" data-cartao-acao="pagar" data-id="${esc(cartao.id)}" data-inicio="${esc(f.inicio)}" data-fim="${esc(f.fim)}">Pagar fatura</button>` : ''}
         </div>
       </article>`;
@@ -628,7 +629,7 @@ async function abrirFaturas(c) {
   }
 }
 
-async function abrirLancamentos(c, inicio, fim) {
+async function abrirLancamentos(c, inicio, fim, ref = '') {
   if (!c || !inicio || !fim) {
     toast('Ciclo da fatura indisponível.');
     return;
@@ -641,6 +642,7 @@ async function abrirLancamentos(c, inicio, fim) {
     cartaoNome: c.nome,
     inicio,
     fim,
+    ref,
     aoAtualizar: carregar,
     aoVoltar: () => abrirFaturas(c)
   });
